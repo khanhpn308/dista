@@ -1,0 +1,152 @@
+{
+  "schema_version": 2,
+  "timeout_seconds": 1800,
+  "toolchain": {
+    "python": {
+      "min_version": "3.12"
+    },
+    "native": {
+      "cpp_standard": "c++17",
+      "clang_format": "23.1.8",
+      "clang_tidy": "23.1.8",
+      "eigen": "5.0.1",
+      "pffft": "marton78/pffft",
+      "gtest": "1.18.0"
+    },
+    "android": {
+      "jdk_major": 21,
+      "compile_sdk": 37,
+      "target_sdk": 37,
+      "min_sdk": 28,
+      "platform_package": "platforms;android-37.0",
+      "build_tools": "36.0.0",
+      "ndk": "29.0.14206865",
+      "cmake": "3.31.6",
+      "agp": "9.5.0",
+      "gradle": "9.6.0",
+      "kotlin_mode": "built-in",
+      "compose_bom": "2026.12.00",
+      "oboe": "1.11.2",
+      "detekt": "2.0.0",
+      "abis": [
+        "arm64-v8a"
+      ]
+    }
+  },
+  "stages": {
+    "python": {
+      "enabled": false,
+      "gates": {
+        "format_lint": {
+          "commands": [
+            ["ruff", "format", "--check", "research"],
+            ["ruff", "check", "research"]
+          ]
+        },
+        "typecheck": {
+          "commands": [
+            ["mypy", "research/src"]
+          ]
+        },
+        "unit_test": {
+          "commands": [
+            ["pytest", "research/tests", "-q", "--junitxml=harness/out/latest-pytest.xml"]
+          ],
+          "test_report": {
+            "format": "junit_xml",
+            "glob": "harness/out/latest-pytest.xml",
+            "min_tests": 1,
+            "allow_skipped": 0
+          }
+        }
+      }
+    },
+    "native_host": {
+      "enabled": false,
+      "gates": {
+        "format": {
+          "commands": [
+            ["python3", "harness/scripts/check_cpp_format.py", "native-core", "android/app/src/main/cpp"]
+          ]
+        },
+        "static_analysis": {
+          "commands": [
+            ["python3", "harness/scripts/run_clang_tidy.py", "native-core/build-asan/compile_commands.json"]
+          ]
+        },
+        "host_test_asan": {
+          "commands": [
+            ["cmake", "-S", "native-core", "-B", "native-core/build-asan", "-G", "Ninja", "-DCMAKE_BUILD_TYPE=RelWithDebInfo", "-DCMAKE_EXPORT_COMPILE_COMMANDS=ON", "-DDISTA_ENABLE_SANITIZERS=ON"],
+            ["cmake", "--build", "native-core/build-asan"],
+            ["./native-core/build-asan/tests/dista_core_tests", "--gtest_output=json:harness/out/latest-gtest.json"]
+          ],
+          "test_report": {
+            "format": "gtest_json",
+            "glob": "harness/out/latest-gtest.json",
+            "min_tests": 1,
+            "allow_skipped": 0
+          }
+        },
+        "math_equivalence": {
+          "commands": [
+            ["./native-core/build-asan/tests/dista_golden_tests", "--gtest_output=json:harness/out/latest-golden.json"]
+          ],
+          "test_report": {
+            "format": "gtest_json",
+            "glob": "harness/out/latest-golden.json",
+            "min_tests": 1,
+            "allow_skipped": 0
+          }
+        }
+      }
+    },
+    "android": {
+      "enabled": false,
+      "gates": {
+        "build": {
+          "commands": [
+            ["./android/gradlew", "-p", "android", ":app:assembleDebug"]
+          ]
+        },
+        "android_lint": {
+          "commands": [
+            ["./android/gradlew", "-p", "android", ":app:lintDebug"]
+          ]
+        },
+        "kotlin_static": {
+          "commands": [
+            ["./android/gradlew", "-p", "android", ":app:detekt", ":app:ktlintCheck"]
+          ]
+        },
+        "jvm_test": {
+          "commands": [
+            ["./android/gradlew", "-p", "android", ":app:testDebugUnitTest"]
+          ],
+          "test_report": {
+            "format": "junit_xml",
+            "glob": "android/app/build/test-results/testDebugUnitTest/TEST-*.xml",
+            "min_tests": 1,
+            "allow_skipped": 0
+          }
+        },
+        "elf_16kb": {
+          "commands": [
+            [".agents/skills/dista-native-dsp-fusion/scripts/check_16kb_alignment.sh", "android/app/build/outputs/apk/debug/app-debug.apk"]
+          ]
+        },
+        "security": {
+          "commands": [
+            ["./android/gradlew", "-p", "android", ":app:lintDebug"]
+          ]
+        }
+      }
+    }
+  },
+  "optional_gates": {
+    "instrumented": {
+      "commands": [
+        ["./android/gradlew", "-p", "android", ":app:connectedDebugAndroidTest"]
+      ]
+    }
+  }
+}

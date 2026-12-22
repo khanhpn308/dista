@@ -1,0 +1,32 @@
+name: Feature / Algorithm Task
+description: Scoped feature, simulation module, or native/Android implementation
+title: "[Feat] "
+body:
+  - type: dropdown
+    id: tier
+    attributes:
+      label: Risk Tier
+      options:
+        - "Tier 0 — Docs / small scripts"
+        - "Tier 1 — Standard Python sim / Kotlin UI"
+        - "Tier 2 — Oboe RT / JNI / Sensor Sync / SWF Math / Harness"
+    validations:
+      required: true
+  - type: textarea
+    id: goal
+    attributes:
+      label: Goal & Spec Reference (docs/spec/dista_proposal.md §...)
+    validations:
+      required: true
+  - type: textarea
+    id: scope
+    attributes:
+      label: Scope & Explicit Non-Goals
+    validations:
+      required: true
+  - type: textarea
+    id: acceptance
+    attributes:
+      label: Observable Acceptance Criteria (AC-01...) & Tests
+    validations:
+      required: true

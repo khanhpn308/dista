@@ -1,0 +1,22 @@
+name: Bug / Numerical Regression
+description: Reproduce and fix a software, sensor-sync, or numerical defect
+title: "[Bug] "
+body:
+  - type: textarea
+    id: behavior
+    attributes:
+      label: Observed vs Expected Behavior
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Deterministic Reproduction (Commit SHA, Seed, Device/API)
+    validations:
+      required: true
+  - type: textarea
+    id: acceptance
+    attributes:
+      label: Regression Test & Acceptance Criteria
+    validations:
+      required: true

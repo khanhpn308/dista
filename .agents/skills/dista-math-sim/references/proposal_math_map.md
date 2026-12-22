@@ -1,0 +1,15 @@
+# Dista Proposal Mathematical Verification Map
+
+Canonical source: `docs/spec/dista_proposal.md` (mirror of `docs/spec/dista_proposal.docx`).
+
+| Module | Proposal Section | Key Mathematical Objects | Required Verification Test |
+|---|---|---|---|
+| Frames & Manifold | §1.1 | $W$ ($z \parallel -g$), $B$ (IMU), $C$ (Camera, $T_{BC}$), speaker/mic $p_s^B, p_m^B$, Hesse plane $(n, d)$, right $\boxplus$ on $SO(3) \times S^2 \times \mathbb{R}^k$ | Round-trip $\boxminus(\boxplus(x, \delta), x) = \delta$, $R^\top R = I$, $\|n\|_2 = 1$ |
+| Active Sonar | §1.2 | Up-Down LFM chirp ($16\text{–}22\,\text{kHz}$, Hann/Tukey), Image Source Model, Self-Recording direct-path cancellation, Doppler cancellation $(t_{\mathrm{up}}+t_{\mathrm{down}})/2$, Parabolic peak interp, OS-CFAR + PSR, OMP sparse multipath recovery, $c(T)$, adaptive $\sigma_a^2$ | Sub-sample peak error $< 0.05$ sample; Doppler bias cancelled to 1st order; OMP separates overlapping echoes $< c/(2B)$; analytic $J_a$ vs central finite-diff $< 10^{-6}$ |
+| Vision / KLT | §1.3 | 3-level pyramid Inverse Compositional KLT, gyro rotational flow derotation (Longuet-Higgins & Prazdny), Homography $H_{ij}(n, d)$, Structure Tensor $\lambda_{\min}$ weighting | Zero-rotation synthetic planar warp matches exact homography; textureless patch ($\lambda_{\min} < \tau$) rejected; analytic $J_v$ vs central finite-diff $< 10^{-6}$ |
+| IMU Preintegration | §1.4 | On-manifold $SO(3)$ preintegration $(\Delta R, \Delta v, \Delta p)$, recursive 15×15 covariance $\Sigma_{\mathrm{IMU}}$, first-order bias Jacobian update | Bias perturbation matches re-integration to 1st order; analytic $J_{\mathrm{IMU}}$ vs finite-diff $< 10^{-6}$; covariance PSD |
+| Initialization | §1.5 | Quasi-static gravity alignment & $b_g$, moving gyro-vision $b_g$ calibration, textured RANSAC Homography SVD + Sonar scale vs textureless wall $(n = -e_z^C)$ | Both textured and textureless branches initialize within convergence basin |
+| SWF + Schur FEJ | §1.6–§1.7 | Sliding window $N$ keyframes, Ellipsoidal Mahalanobis gating + radial velocity sign, Huber (vision) & Cauchy (sonar), Sparse LM (3–5 iters), Schur Complement + eigendecomposition ($\lambda \le \epsilon \to 0$) + First-Estimates Jacobian (FEJ) | LM monotonically decreases robust cost; Schur prior matches full batch within $10^{-10}$ on linear system; unobservable nullspace preserved under FEJ |
+| Plane-Switch Reset | §1.8 | 3 consecutive keyframe triggers (inlier drop, consistent sonar gating jump, $\chi^2$ explosion); Partial Reset keeping kinematics $(R,v,p,b)$ | Step-change wall distance resets $(n,d)$ without velocity/attitude divergence |
+| Observability & Bounds | §1.9, §3.4 | Combined FIM, high-SNR CRLB, all-SNR Ziv-Zakai Bound (ZZB), NEES consistency | Empirical Monte-Carlo RMSE $\ge$ CRLB/ZZB; NEES within 95% $\chi^2$ interval |
+| Baseline ESKF | §1.10 | Error-state EKF with identical Jacobians, adaptive noise, Joseph-form covariance update | Covariance remains symmetric PSD across 10,000 steps |

@@ -1,0 +1,113 @@
+# INACTIVE TEMPLATE: Pin all 40-char Action commit SHAs and rename to ci.yml once Stage 1+ is enabled.
+name: Dista Quality CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: dista-ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  harness-self-test:
+    name: harness-self-test
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@REPLACE_WITH_REVIEWED_FULL_SHA
+        with:
+          persist-credentials: false
+      - name: Run harness and hook unit tests
+        run: python3 -m unittest discover -s harness/tests -v
+
+  python-quality:
+    name: python-quality
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@REPLACE_WITH_REVIEWED_FULL_SHA
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@REPLACE_WITH_REVIEWED_FULL_SHA
+        with:
+          python-version: '3.12'
+      - name: Check if python stage is enabled
+        id: stage
+        run: |
+          enabled="$(python3 -c 'import json; print(str(json.load(open("harness/profile.json"))["stages"]["python"]["enabled"]).lower())')"
+          echo "enabled=$enabled" >> "$GITHUB_OUTPUT"
+      - name: Install Python research dependencies
+        if: steps.stage.outputs.enabled == 'true'
+        run: |
+          python3 -m pip install --upgrade pip
+          python3 -m pip install -e "research[dev]"
+      - name: Run Python quality gates
+        if: steps.stage.outputs.enabled == 'true'
+        run: |
+          python3 harness/runner.py doctor
+          python3 harness/runner.py run python
+
+  native-host-asan:
+    name: native-host-asan
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@REPLACE_WITH_REVIEWED_FULL_SHA
+        with:
+          persist-credentials: false
+      - name: Check if native_host stage is enabled
+        id: stage
+        run: |
+          enabled="$(python3 -c 'import json; print(str(json.load(open("harness/profile.json"))["stages"]["native_host"]["enabled"]).lower())')"
+          echo "enabled=$enabled" >> "$GITHUB_OUTPUT"
+      - name: Install pinned host C++ tooling
+        if: steps.stage.outputs.enabled == 'true'
+        run: |
+          sudo apt-get update && sudo apt-get install -y ninja-build cmake g++
+          python3 -m pip install clang-format==23.1.8 clang-tidy==23.1.8
+      - name: Run Native Host + ASan/UBSan + Golden gates
+        if: steps.stage.outputs.enabled == 'true'
+        run: |
+          python3 harness/runner.py doctor
+          python3 harness/runner.py run native_host
+
+  android-quality:
+    name: android-quality
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@REPLACE_WITH_REVIEWED_FULL_SHA
+        with:
+          persist-credentials: false
+      - name: Check if android stage is enabled
+        id: stage
+        run: |
+          enabled="$(python3 -c 'import json; print(str(json.load(open("harness/profile.json"))["stages"]["android"]["enabled"]).lower())')"
+          echo "enabled=$enabled" >> "$GITHUB_OUTPUT"
+      - uses: actions/setup-java@REPLACE_WITH_REVIEWED_FULL_SHA
+        if: steps.stage.outputs.enabled == 'true'
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: gradle/actions/wrapper-validation@REPLACE_WITH_REVIEWED_FULL_SHA
+        if: steps.stage.outputs.enabled == 'true'
+      - uses: gradle/actions/setup-gradle@REPLACE_WITH_REVIEWED_FULL_SHA
+        if: steps.stage.outputs.enabled == 'true'
+      - name: Install pinned Android SDK packages
+        if: steps.stage.outputs.enabled == 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          yes | sdkmanager --licenses >/dev/null || true
+          mapfile -t packages < <(python3 harness/runner.py sdk-packages)
+          sdkmanager "${packages[@]}"
+      - name: Verify Android toolchain and run Android gates
+        if: steps.stage.outputs.enabled == 'true'
+        run: |
+          python3 harness/runner.py doctor
+          python3 harness/runner.py run android

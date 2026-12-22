@@ -1,0 +1,63 @@
+# ---- Harness & local agent outputs ----
+harness/out/
+**/__pycache__/
+*.py[cod]
+*.egg-info/
+
+# ---- Python (research/) ----
+.venv/
+venv/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+research/outputs/
+research/runs/
+
+# ---- C++ / CMake (native-core/) ----
+build/
+out/
+cmake-build-*/
+compile_commands.json
+*.o
+*.a
+*.so
+*.dylib
+*.exe
+.cache/
+
+# ---- Android / Gradle (android/) ----
+android/.gradle/
+android/local.properties
+android/**/build/
+android/captures/
+android/.idea/
+android/.cxx/
+*.iml
+*.hprof
+*.apk
+*.aab
+*.ap_
+*.dex
+
+# ---- Secrets, signing & large raw sensor recordings ----
+*.jks
+*.keystore
+*.p12
+*.pem
+.env
+.env.*
+data/raw/
+data/recordings/
+*.pcm
+*.wav
+*.yuv
+*.mp4
+*.bag
+
+# ---- OS / Editor ----
+.DS_Store
+Thumbs.db
+*.swp
+*~
