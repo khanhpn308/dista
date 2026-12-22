@@ -83,16 +83,24 @@ class Camera2Logger(
         lumaFile: File,
         framesCsvFile: File,
     ): Boolean {
-        val manager = context.getSystemService(Context.CAMERA_SERVICE) as? CameraManager ?: return false
-        val camId = resolveCameraIdAndCapabilities(manager) ?: return false
+        val manager = context.getSystemService(Context.CAMERA_SERVICE) as? CameraManager
+        val camId = manager?.let(::resolveCameraIdAndCapabilities)
+        if (manager == null || camId == null) {
+            return false
+        }
 
         return try {
             openResources(lumaFile, framesCsvFile)
-            val bgHandler = handler ?: return false
-            val reader = imageReader ?: return false
-            stopped = false
-            manager.openCamera(camId, stateCallback(reader, bgHandler), bgHandler)
-            true
+            val bgHandler = handler
+            val reader = imageReader
+            if (bgHandler == null || reader == null) {
+                stop()
+                false
+            } else {
+                stopped = false
+                manager.openCamera(camId, stateCallback(reader, bgHandler), bgHandler)
+                true
+            }
         } catch (ex: IOException) {
             handleStartFailure("Camera file init failed", ex)
         } catch (ex: CameraAccessException) {
