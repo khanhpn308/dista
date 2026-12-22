@@ -35,22 +35,22 @@
   },
   "stages": {
     "python": {
-      "enabled": false,
+      "enabled": true,
       "gates": {
         "format_lint": {
           "commands": [
-            ["ruff", "format", "--check", "research"],
-            ["ruff", "check", "research"]
+            ["ruff", "format", "--check", "--config", "research/pyproject.toml", "research"],
+            ["ruff", "check", "--config", "research/pyproject.toml", "research"]
           ]
         },
         "typecheck": {
           "commands": [
-            ["mypy", "research/src"]
+            ["mypy", "--config-file", "research/pyproject.toml", "research/src"]
           ]
         },
         "unit_test": {
           "commands": [
-            ["pytest", "research/tests", "-q", "--junitxml=harness/out/latest-pytest.xml"]
+            ["python3", "-m", "pytest", "-c", "research/pyproject.toml", "research/tests", "-q", "--junitxml=harness/out/latest-pytest.xml"]
           ],
           "test_report": {
             "format": "junit_xml",
