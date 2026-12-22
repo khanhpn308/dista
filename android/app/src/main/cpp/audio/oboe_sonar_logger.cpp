@@ -22,6 +22,7 @@ constexpr std::size_t kTxRingItems = 1024U;
 constexpr std::size_t kMaxCallbackFrames = 4096U;  // Preallocated scratch upper bound
 constexpr std::size_t kIoChunkSamples = 4096U;
 constexpr int kMaxStartupDrainIterations = 32;
+constexpr double kMaxPeriodSeconds = 10.0;
 constexpr std::int64_t kNsPerSec = 1000000000LL;
 
 // RAII owner for duplicated POSIX file descriptors on control/error paths.
@@ -152,7 +153,8 @@ bool OboeSonarLogger::Start(const LoggerConfig& config) {
   negotiated_ = {};
   if (config.sample_rate_hz <= 0 || wav_fd.Get() < 0 || anchors_fd.Get() < 0 ||
       tx_meta_fd.Get() < 0 || !std::isfinite(config.amplitude) || config.amplitude <= 0.0 ||
-      config.amplitude > 1.0) {
+      config.amplitude > 1.0 || !std::isfinite(config.period_s) || config.period_s <= 0.0 ||
+      config.period_s > kMaxPeriodSeconds) {
     negotiated_.last_error = "Invalid audio config or file descriptors";
     return false;
   }
@@ -339,10 +341,12 @@ void OboeSonarLogger::CloseStreamsLocked() noexcept {
 void OboeSonarLogger::Stop() noexcept {
   std::lock_guard<std::mutex> lock(control_mutex_);  // @dista-non-rt
   const bool was_running = running_.exchange(false, std::memory_order_acq_rel);
-  CloseStreamsLocked();
+  // Join io_thread_ BEFORE closing/resetting input_stream_/output_stream_ so
+  // SampleHardwareAnchor() can never race with CloseStreamsLocked() (R2-01).
   if (io_thread_.joinable()) {
     io_thread_.join();
   }
+  CloseStreamsLocked();
   if (wav_writer_.IsOpen()) {
     static_cast<void>(wav_writer_.Finish());
   }
@@ -367,7 +371,7 @@ NegotiatedAudioInfo OboeSonarLogger::GetInfo() const {
   const int read_err = read_error_code_.load(std::memory_order_acquire);
   copy.stream_error = has_err;
   if (has_err && copy.last_error.empty()) {
-    copy.last_error = (read_err != 0) ? std::string("Input read error: ") +
+    copy.last_error = (read_err != 0) ? std::string("Audio stream error: ") +
                                             oboe::convertToText(static_cast<oboe::Result>(read_err))
                                       : "Audio stream disconnected";
   }
@@ -560,7 +564,7 @@ void OboeSonarLogger::RunIoLoop(int anchors_fd, int tx_meta_fd) noexcept {
   }
   while (drain_once()) {
   }
-  static_cast<void>(wav_writer_.Finish());
+  // Note: Stop() finishes wav_writer_ AFTER CloseStreamsLocked() joins the RT callback.
 }
 
 }  // namespace dista::android_audio

@@ -73,8 +73,9 @@ Java_com_dista_logger_platform_audio_NativeAudioLogger_nativeStart(
     ThrowIllegalArg(env, "NativeAudioLogger handle is null");
     return JNI_FALSE;
   }
-  if (sample_rate_hz <= 0 || !std::isfinite(amplitude) || amplitude <= 0.0 || amplitude > 1.0) {
-    ThrowIllegalArg(env, "Invalid sample rate or amplitude");
+  if (sample_rate_hz <= 0 || !std::isfinite(amplitude) || amplitude <= 0.0 || amplitude > 1.0 ||
+      !std::isfinite(period_s) || period_s <= 0.0 || period_s > 10.0) {
+    ThrowIllegalArg(env, "Invalid sample rate, amplitude, or period");
     return JNI_FALSE;
   }
   if (mode != 0 && mode != 1) {
@@ -150,21 +151,24 @@ Java_com_dista_logger_platform_audio_NativeAudioLogger_nativeGetStatusJson(JNIEn
     }
   }
   char buf[768];
-  std::snprintf(buf, sizeof(buf),
-                "{\"running\":%s,\"stream_error\":%s,\"sample_rate_hz\":%d,"
-                "\"input_sample_rate_hz\":%d,\"input_channels\":%d,\"output_channels\":%d,"
-                "\"input_burst_frames\":%d,\"output_burst_frames\":%d,"
-                "\"exclusive_input\":%s,\"exclusive_output\":%s,"
-                "\"input_device_id\":%d,\"output_device_id\":%d,"
-                "\"input_preset\":\"%s\",\"frames_captured\":%lld,"
-                "\"dropped_samples\":%llu,\"clipped\":%s,\"backend\":\"%s\",\"last_error\":\"%s\"}",
-                info.running ? "true" : "false", info.stream_error ? "true" : "false",
-                info.sample_rate_hz, info.input_sample_rate_hz, info.input_channels,
-                info.output_channels, info.input_burst_frames, info.output_burst_frames,
-                info.exclusive_input ? "true" : "false", info.exclusive_output ? "true" : "false",
-                info.input_device_id, info.output_device_id, info.input_preset_name.c_str(),
-                static_cast<long long>(info.frames_captured),
-                static_cast<unsigned long long>(info.dropped_samples),
-                info.clipped ? "true" : "false", info.backend_name.c_str(), safe_err.c_str());
+  const int written = std::snprintf(
+      buf, sizeof(buf),
+      "{\"running\":%s,\"stream_error\":%s,\"sample_rate_hz\":%d,"
+      "\"input_sample_rate_hz\":%d,\"input_channels\":%d,\"output_channels\":%d,"
+      "\"input_burst_frames\":%d,\"output_burst_frames\":%d,"
+      "\"exclusive_input\":%s,\"exclusive_output\":%s,"
+      "\"input_device_id\":%d,\"output_device_id\":%d,"
+      "\"input_preset\":\"%s\",\"frames_captured\":%lld,"
+      "\"dropped_samples\":%llu,\"clipped\":%s,\"backend\":\"%s\",\"last_error\":\"%s\"}",
+      info.running ? "true" : "false", info.stream_error ? "true" : "false", info.sample_rate_hz,
+      info.input_sample_rate_hz, info.input_channels, info.output_channels, info.input_burst_frames,
+      info.output_burst_frames, info.exclusive_input ? "true" : "false",
+      info.exclusive_output ? "true" : "false", info.input_device_id, info.output_device_id,
+      info.input_preset_name.c_str(), static_cast<long long>(info.frames_captured),
+      static_cast<unsigned long long>(info.dropped_samples), info.clipped ? "true" : "false",
+      info.backend_name.c_str(), safe_err.c_str());
+  if (written < 0 || static_cast<std::size_t>(written) >= sizeof(buf)) {
+    return env->NewStringUTF("{\"stream_error\":true,\"last_error\":\"status_truncated\"}");
+  }
   return env->NewStringUTF(buf);
 }

@@ -38,6 +38,7 @@ class SessionModelsTest {
         val cfg =
             AudioCaptureConfig(
                 f0Hz = Double.NaN,
+                sweepDurationS = Double.NaN,
                 amplitude = Double.NaN,
                 periodS = Double.POSITIVE_INFINITY,
             )

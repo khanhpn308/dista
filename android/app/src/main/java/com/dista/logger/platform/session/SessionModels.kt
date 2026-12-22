@@ -53,9 +53,11 @@ data class AudioCaptureConfig(
     private fun areDurationsValid(): Boolean =
         chirpDurationS.isFinite() &&
             interChirpGapS.isFinite() &&
+            sweepDurationS.isFinite() &&
             periodS.isFinite() &&
             chirpDurationS > 0.0 &&
             interChirpGapS >= 0.0 &&
+            sweepDurationS > 0.0 &&
             periodS > 0.0
 
     companion object {
