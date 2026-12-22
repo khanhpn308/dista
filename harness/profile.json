@@ -120,7 +120,7 @@
         },
         "jvm_test": {
           "commands": [
-            ["./android/gradlew", "-p", "android", ":app:testDebugUnitTest"]
+            ["./android/gradlew", "-p", "android", ":app:testDebugUnitTest", "--rerun-tasks"]
           ],
           "test_report": {
             "format": "junit_xml",
