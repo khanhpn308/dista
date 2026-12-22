@@ -35,9 +35,11 @@ data class AudioCaptureConfig(
         if (!isBandValid(sweepStartHz, sweepEndHz, nyquistHz)) {
             errors += "Sweep band must stay within (0, Nyquist)"
         }
-        if (amplitude <= 0.0 || amplitude > 1.0) errors += "amplitude must be in (0, 1]"
-        if (chirpDurationS <= 0.0 || interChirpGapS < 0.0 || periodS <= 0.0) {
-            errors += "Durations must be positive (gap >= 0)"
+        if (!amplitude.isFinite() || amplitude <= 0.0 || amplitude > 1.0) {
+            errors += "amplitude must be finite and in (0, 1]"
+        }
+        if (!areDurationsValid()) {
+            errors += "Durations must be finite and positive (gap >= 0)"
         }
         return errors
     }
@@ -46,7 +48,15 @@ data class AudioCaptureConfig(
         startHz: Double,
         endHz: Double,
         nyquistHz: Double,
-    ): Boolean = startHz > 0.0 && endHz > startHz && endHz < nyquistHz
+    ): Boolean = startHz.isFinite() && endHz.isFinite() && startHz > 0.0 && endHz > startHz && endHz < nyquistHz
+
+    private fun areDurationsValid(): Boolean =
+        chirpDurationS.isFinite() &&
+            interChirpGapS.isFinite() &&
+            periodS.isFinite() &&
+            chirpDurationS > 0.0 &&
+            interChirpGapS >= 0.0 &&
+            periodS > 0.0
 
     companion object {
         const val DEFAULT_SAMPLE_RATE_HZ = 48_000
@@ -123,13 +133,27 @@ data class SessionMetadata(
     }
 
     private fun escapeJson(value: String): String =
-        value
-            .replace("\\", "\\\\")
-            .replace("\"", "\\\"")
-            .replace("\n", "\\n")
-            .replace("\r", "\\r")
+        buildString(value.length) {
+            for (ch in value) {
+                when {
+                    ch == '\\' -> append("\\\\")
+                    ch == '"' -> append("\\\"")
+                    ch == '\n' -> append("\\n")
+                    ch == '\r' -> append("\\r")
+                    ch == '\t' -> append("\\t")
+                    ch.code < CONTROL_CHAR_LIMIT -> append(String.format(Locale.US, "\\u%04x", ch.code))
+                    else -> append(ch)
+                }
+            }
+        }
 
-    private fun formatFloat(value: Float): String = String.format(Locale.US, "%.6f", value)
+    private fun formatFloat(value: Float): String =
+        if (value.isFinite()) String.format(Locale.US, "%.6f", value) else "0.000000"
 
-    private fun formatDouble(value: Double): String = String.format(Locale.US, "%.6f", value)
+    private fun formatDouble(value: Double): String =
+        if (value.isFinite()) String.format(Locale.US, "%.6f", value) else "0.000000"
+
+    companion object {
+        private const val CONTROL_CHAR_LIMIT = 0x20
+    }
 }

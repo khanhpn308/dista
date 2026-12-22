@@ -27,7 +27,8 @@ import java.util.concurrent.atomic.AtomicReference
 
 /**
  * Logs Camera2 YUV_420_888 luma planes (640x480) on a dedicated HandlerThread.
- * Disables EIS/OIS/NR where supported and guarantees Image.close() in try/finally.
+ * Disables EIS/OIS/NR where supported, enforces monotonic timestamps,
+ * joins the HandlerThread before closing files, and guarantees Image.close() in try/finally.
  */
 class Camera2Logger(
     private val context: Context,
@@ -40,8 +41,15 @@ class Camera2Logger(
     private var lumaStream: BufferedOutputStream? = null
     private var framesWriter: BufferedWriter? = null
     private var rowScratch: ByteArray = ByteArray(TARGET_WIDTH)
+    private var lastTimestampNs: Long = -1L
+    private var supportedEisOff: Boolean = false
+    private var supportedOisOff: Boolean = false
+    private var supportedNrOff: Boolean = false
     private val frameCount = AtomicLong(0L)
     private val lastError = AtomicReference<String?>(null)
+
+    @Volatile
+    private var stopped: Boolean = true
 
     fun queryBackCameraMetadata(): CameraMetadataSnapshot? {
         val manager = context.getSystemService(Context.CAMERA_SERVICE) as? CameraManager ?: return null
@@ -76,20 +84,59 @@ class Camera2Logger(
         framesCsvFile: File,
     ): Boolean {
         val manager = context.getSystemService(Context.CAMERA_SERVICE) as? CameraManager ?: return false
-        val camId =
-            try {
-                selectBackCameraId(manager)
-            } catch (ex: CameraAccessException) {
-                lastError.set(ex.message)
-                Log.w(TAG, "Unable to enumerate cameras", ex)
-                null
-            } ?: return false
+        val camId = resolveCameraIdAndCapabilities(manager) ?: return false
 
+        return try {
+            openResources(lumaFile, framesCsvFile)
+            val bgHandler = handler ?: return false
+            val reader = imageReader ?: return false
+            stopped = false
+            manager.openCamera(camId, stateCallback(reader, bgHandler), bgHandler)
+            true
+        } catch (ex: IOException) {
+            handleStartFailure("Camera file init failed", ex)
+        } catch (ex: CameraAccessException) {
+            handleStartFailure("Camera open failed", ex)
+        } catch (ex: SecurityException) {
+            handleStartFailure("Camera permission denied", ex)
+        }
+    }
+
+    private fun resolveCameraIdAndCapabilities(manager: CameraManager): String? =
+        try {
+            val camId = selectBackCameraId(manager)
+            if (camId != null) {
+                val chars = manager.getCameraCharacteristics(camId)
+                supportedEisOff =
+                    chars
+                        .get(CameraCharacteristics.CONTROL_AVAILABLE_VIDEO_STABILIZATION_MODES)
+                        ?.contains(CaptureRequest.CONTROL_VIDEO_STABILIZATION_MODE_OFF) == true
+                supportedOisOff =
+                    chars
+                        .get(CameraCharacteristics.LENS_INFO_AVAILABLE_OPTICAL_STABILIZATION)
+                        ?.contains(CaptureRequest.LENS_OPTICAL_STABILIZATION_MODE_OFF) == true
+                supportedNrOff =
+                    chars
+                        .get(CameraCharacteristics.NOISE_REDUCTION_AVAILABLE_NOISE_REDUCTION_MODES)
+                        ?.contains(CaptureRequest.NOISE_REDUCTION_MODE_OFF) == true
+            }
+            camId
+        } catch (ex: CameraAccessException) {
+            lastError.set(ex.message)
+            Log.w(TAG, "Unable to enumerate cameras", ex)
+            null
+        }
+
+    private fun openResources(
+        lumaFile: File,
+        framesCsvFile: File,
+    ) {
         val thread = HandlerThread("DistaCameraThread").apply { start() }
         val bgHandler = Handler(thread.looper)
         handlerThread = thread
         handler = bgHandler
         frameCount.set(0L)
+        lastTimestampNs = -1L
         lastError.set(null)
 
         lumaStream = BufferedOutputStream(FileOutputStream(lumaFile), LUMA_BUFFER_BYTES)
@@ -107,24 +154,21 @@ class Camera2Logger(
             )
         reader.setOnImageAvailableListener(::onImageAvailable, bgHandler)
         imageReader = reader
+    }
 
-        return try {
-            manager.openCamera(camId, stateCallback(reader, bgHandler), bgHandler)
-            true
-        } catch (ex: CameraAccessException) {
-            lastError.set(ex.message)
-            Log.w(TAG, "Camera open failed", ex)
-            stop()
-            false
-        } catch (ex: SecurityException) {
-            lastError.set(ex.message)
-            Log.w(TAG, "Camera permission denied", ex)
-            stop()
-            false
-        }
+    private fun handleStartFailure(
+        message: String,
+        ex: Exception,
+    ): Boolean {
+        lastError.set(ex.message ?: message)
+        Log.w(TAG, message, ex)
+        stop()
+        return false
     }
 
     fun stop() {
+        // 1. Mark stopped and close hardware pipeline before tearing down background thread.
+        stopped = true
         try {
             captureSession?.close()
         } catch (ex: CameraAccessException) {
@@ -136,6 +180,13 @@ class Camera2Logger(
         imageReader?.close()
         imageReader = null
 
+        // 2. Drain and join HandlerThread BEFORE flushing/closing output files.
+        handlerThread?.quitSafely()
+        handlerThread?.join(THREAD_JOIN_TIMEOUT_MS)
+        handlerThread = null
+        handler = null
+
+        // 3. Close files cleanly with zero concurrent callbacks running.
         try {
             lumaStream?.flush()
             lumaStream?.close()
@@ -147,11 +198,6 @@ class Camera2Logger(
         }
         lumaStream = null
         framesWriter = null
-
-        handlerThread?.quitSafely()
-        handlerThread?.join(THREAD_JOIN_TIMEOUT_MS)
-        handlerThread = null
-        handler = null
     }
 
     fun getFrameCount(): Long = frameCount.get()
@@ -170,6 +216,10 @@ class Camera2Logger(
     ): CameraDevice.StateCallback =
         object : CameraDevice.StateCallback() {
             override fun onOpened(camera: CameraDevice) {
+                if (stopped) {
+                    camera.close()
+                    return
+                }
                 cameraDevice = camera
                 startRepeatingCapture(camera, reader, bgHandler)
             }
@@ -199,20 +249,30 @@ class Camera2Logger(
             val request =
                 camera.createCaptureRequest(CameraDevice.TEMPLATE_RECORD).apply {
                     addTarget(reader.surface)
-                    set(
-                        CaptureRequest.CONTROL_VIDEO_STABILIZATION_MODE,
-                        CaptureRequest.CONTROL_VIDEO_STABILIZATION_MODE_OFF,
-                    )
-                    set(
-                        CaptureRequest.LENS_OPTICAL_STABILIZATION_MODE,
-                        CaptureRequest.LENS_OPTICAL_STABILIZATION_MODE_OFF,
-                    )
-                    set(CaptureRequest.NOISE_REDUCTION_MODE, CaptureRequest.NOISE_REDUCTION_MODE_OFF)
+                    if (supportedEisOff) {
+                        set(
+                            CaptureRequest.CONTROL_VIDEO_STABILIZATION_MODE,
+                            CaptureRequest.CONTROL_VIDEO_STABILIZATION_MODE_OFF,
+                        )
+                    }
+                    if (supportedOisOff) {
+                        set(
+                            CaptureRequest.LENS_OPTICAL_STABILIZATION_MODE,
+                            CaptureRequest.LENS_OPTICAL_STABILIZATION_MODE_OFF,
+                        )
+                    }
+                    if (supportedNrOff) {
+                        set(CaptureRequest.NOISE_REDUCTION_MODE, CaptureRequest.NOISE_REDUCTION_MODE_OFF)
+                    }
                 }
             camera.createCaptureSession(
                 listOf(reader.surface),
                 object : CameraCaptureSession.StateCallback() {
                     override fun onConfigured(session: CameraCaptureSession) {
+                        if (stopped) {
+                            session.close()
+                            return
+                        }
                         captureSession = session
                         try {
                             session.setRepeatingRequest(request.build(), null, bgHandler)
@@ -236,7 +296,16 @@ class Camera2Logger(
     }
 
     private fun onImageAvailable(reader: ImageReader) {
-        val image = reader.acquireLatestImage() ?: return
+        if (stopped) {
+            return
+        }
+        val image =
+            try {
+                reader.acquireLatestImage()
+            } catch (ex: IllegalStateException) {
+                Log.w(TAG, "ImageReader closed during acquire", ex)
+                null
+            } ?: return
         try {
             writeLumaPlane(image)
         } finally {
@@ -247,10 +316,20 @@ class Camera2Logger(
     private fun writeLumaPlane(image: Image) {
         val out = lumaStream ?: return
         val csv = framesWriter ?: return
+        if (image.timestamp < lastTimestampNs) {
+            return
+        }
+        lastTimestampNs = image.timestamp
+
         val yPlane = image.planes[0]
         val buf = yPlane.buffer
         val rowStride = yPlane.rowStride
         val pixelStride = yPlane.pixelStride
+        val requiredLastIdx = (image.height - 1) * rowStride + (image.width - 1) * pixelStride
+        if (requiredLastIdx >= buf.limit()) {
+            lastError.set("YUV Y-plane buffer smaller than expected dimensions")
+            return
+        }
         if (rowScratch.size != image.width) {
             rowScratch = ByteArray(image.width)
         }

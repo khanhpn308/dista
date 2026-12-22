@@ -8,8 +8,8 @@ import com.dista.logger.platform.audio.NativeAudioLogger
 import com.dista.logger.platform.session.AudioCaptureConfig
 import com.dista.logger.platform.session.LoggerMode
 import com.dista.logger.platform.session.SessionCoordinator
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -17,6 +17,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import java.util.concurrent.Executors
 
 data class LoggerUiState(
     val mode: LoggerMode = LoggerMode.SONAR_UP_DOWN,
@@ -37,6 +38,9 @@ data class LoggerUiState(
 class LoggerViewModel(
     application: Application,
 ) : AndroidViewModel(application) {
+    // Dedicated single-thread executor serializes all lifecycle & JNI calls off the Main thread.
+    private val sessionExecutor = Executors.newSingleThreadExecutor()
+    private val sessionDispatcher = sessionExecutor.asCoroutineDispatcher()
     private val coordinator = SessionCoordinator(application.applicationContext)
     private var pollJob: Job? = null
 
@@ -89,7 +93,7 @@ class LoggerViewModel(
                 inputDeviceId = current.selectedInputId,
                 outputDeviceId = current.selectedOutputId,
             )
-        viewModelScope.launch(Dispatchers.IO) {
+        viewModelScope.launch(sessionDispatcher) {
             val started = coordinator.startSession(config)
             val snap = coordinator.snapshot()
             mutableState.update {
@@ -110,7 +114,7 @@ class LoggerViewModel(
     private fun stopRecording() {
         pollJob?.cancel()
         pollJob = null
-        viewModelScope.launch(Dispatchers.IO) {
+        viewModelScope.launch(sessionDispatcher) {
             coordinator.stopSession()
             val snap = coordinator.snapshot()
             mutableState.update {
@@ -129,7 +133,7 @@ class LoggerViewModel(
     private fun startPolling() {
         pollJob?.cancel()
         pollJob =
-            viewModelScope.launch(Dispatchers.IO) {
+            viewModelScope.launch(sessionDispatcher) {
                 while (isActive) {
                     val snap = coordinator.snapshot()
                     mutableState.update {
@@ -142,6 +146,9 @@ class LoggerViewModel(
                             errorMessage = snap.lastError,
                         )
                     }
+                    if (!snap.isRecording) {
+                        break
+                    }
                     delay(POLL_INTERVAL_MS)
                 }
             }
@@ -149,7 +156,12 @@ class LoggerViewModel(
 
     override fun onCleared() {
         pollJob?.cancel()
-        coordinator.close()
+        // Run teardown strictly on the serialized background executor to prevent Main-thread ANR
+        // and guarantee no concurrent JNI call races with nativeDestroy().
+        sessionExecutor.execute {
+            coordinator.close()
+        }
+        sessionExecutor.shutdown()
         super.onCleared()
     }
 

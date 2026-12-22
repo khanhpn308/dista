@@ -30,7 +30,7 @@ class PeakEstimate:
 
 @dataclass(frozen=True)
 class SonarVerificationResult:
-    """Single-shot or median-aggregated Direct Path & Wall Reflection measurement."""
+    """Single-capture Direct Path & Wall Reflection measurement (Proposal §1.2)."""
 
     sample_rate_hz: int
     speed_of_sound_mps: float

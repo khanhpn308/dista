@@ -8,6 +8,7 @@
 #include <array>
 #include <cerrno>
 #include <chrono>
+#include <cmath>
 #include <cstdio>
 #include <cstring>
 
@@ -20,13 +21,43 @@ constexpr std::size_t kAnchorRingItems = 1024U;
 constexpr std::size_t kTxRingItems = 1024U;
 constexpr std::size_t kMaxCallbackFrames = 4096U;  // Preallocated scratch upper bound
 constexpr std::size_t kIoChunkSamples = 4096U;
+constexpr int kMaxStartupDrainIterations = 32;
 constexpr std::int64_t kNsPerSec = 1000000000LL;
 
-void CloseIfValid(int fd) noexcept {
-  if (fd >= 0) {
-    ::close(fd);
+// RAII owner for duplicated POSIX file descriptors on control/error paths.
+class ScopedFd {
+ public:
+  explicit ScopedFd(int fd = -1) noexcept : fd_(fd) {}
+  ~ScopedFd() noexcept {
+    Reset();
   }
-}
+  ScopedFd(const ScopedFd&) = delete;             // @dista-non-rt
+  ScopedFd& operator=(const ScopedFd&) = delete;  // @dista-non-rt
+  ScopedFd(ScopedFd&& other) noexcept : fd_(other.Release()) {}
+  ScopedFd& operator=(ScopedFd&& other) noexcept {
+    if (this != &other) {
+      Reset(other.Release());
+    }
+    return *this;
+  }
+  [[nodiscard]] int Get() const noexcept {
+    return fd_;
+  }
+  int Release() noexcept {
+    const int out = fd_;
+    fd_ = -1;
+    return out;
+  }
+  void Reset(int next = -1) noexcept {
+    if (fd_ >= 0) {
+      ::close(fd_);
+    }
+    fd_ = next;
+  }
+
+ private:
+  int fd_ = -1;
+};
 
 const char* BackendToString(oboe::AudioApi api) noexcept {
   switch (api) {
@@ -36,6 +67,24 @@ const char* BackendToString(oboe::AudioApi api) noexcept {
       return "OpenSLES";
     case oboe::AudioApi::Unspecified:
       return "Unspecified";
+  }
+  return "Unknown";
+}
+
+const char* InputPresetToString(oboe::InputPreset preset) noexcept {
+  switch (preset) {
+    case oboe::InputPreset::Unprocessed:
+      return "Unprocessed";
+    case oboe::InputPreset::Generic:
+      return "Generic";
+    case oboe::InputPreset::Camcorder:
+      return "Camcorder";
+    case oboe::InputPreset::VoiceRecognition:
+      return "VoiceRecognition";
+    case oboe::InputPreset::VoiceCommunication:
+      return "VoiceCommunication";
+    case oboe::InputPreset::VoicePerformance:
+      return "VoicePerformance";
   }
   return "Unknown";
 }
@@ -77,21 +126,33 @@ bool OboeSonarLogger::WriteAllFd(int fd, const char* data, std::size_t len) noex
   return true;
 }
 
+void OboeSonarLogger::DrainInputStartupFrames() noexcept {
+  if (!input_stream_) {
+    return;
+  }
+  for (int i = 0; i < kMaxStartupDrainIterations; ++i) {
+    const auto res =
+        input_stream_->read(rx_scratch_.data(), static_cast<int32_t>(rx_scratch_.size()), 0);
+    if (!res || res.value() <= 0) {
+      break;
+    }
+  }
+}
+
 bool OboeSonarLogger::Start(const LoggerConfig& config) {
   std::lock_guard<std::mutex> lock(control_mutex_);  // @dista-non-rt
+  ScopedFd wav_fd(config.wav_fd);
+  ScopedFd anchors_fd(config.anchors_fd);
+  ScopedFd tx_meta_fd(config.tx_meta_fd);
+
   if (running_.load(std::memory_order_acquire)) {
-    CloseIfValid(config.wav_fd);
-    CloseIfValid(config.anchors_fd);
-    CloseIfValid(config.tx_meta_fd);
     return false;
   }
 
   negotiated_ = {};
-  if (config.sample_rate_hz <= 0 || config.wav_fd < 0 || config.anchors_fd < 0 ||
-      config.tx_meta_fd < 0) {
-    CloseIfValid(config.wav_fd);
-    CloseIfValid(config.anchors_fd);
-    CloseIfValid(config.tx_meta_fd);
+  if (config.sample_rate_hz <= 0 || wav_fd.Get() < 0 || anchors_fd.Get() < 0 ||
+      tx_meta_fd.Get() < 0 || !std::isfinite(config.amplitude) || config.amplitude <= 0.0 ||
+      config.amplitude > 1.0) {
     negotiated_.last_error = "Invalid audio config or file descriptors";
     return false;
   }
@@ -116,9 +177,6 @@ bool OboeSonarLogger::Start(const LoggerConfig& config) {
   }
 
   if (tx_waveform_.empty()) {
-    CloseIfValid(config.wav_fd);
-    CloseIfValid(config.anchors_fd);
-    CloseIfValid(config.tx_meta_fd);
     negotiated_.last_error = "Invalid chirp/sweep parameters";
     return false;
   }
@@ -132,9 +190,7 @@ bool OboeSonarLogger::Start(const LoggerConfig& config) {
   tx_ring_ = std::make_unique<dista::rt::SpscRingBuffer<TxEvent>>(kTxRingItems);
   clipping_detector_.Reset();
 
-  if (!wav_writer_.OpenOwnedFd(config.wav_fd, config.sample_rate_hz, 1)) {
-    CloseIfValid(config.anchors_fd);
-    CloseIfValid(config.tx_meta_fd);
+  if (!wav_writer_.OpenOwnedFd(wav_fd.Release(), config.sample_rate_hz, 1)) {
     negotiated_.last_error = "Failed to initialize WAV header";
     return false;
   }
@@ -160,8 +216,6 @@ bool OboeSonarLogger::Start(const LoggerConfig& config) {
   }
   if (res != oboe::Result::OK || !input_stream_) {
     static_cast<void>(wav_writer_.Finish());
-    CloseIfValid(config.anchors_fd);
-    CloseIfValid(config.tx_meta_fd);
     negotiated_.last_error = std::string("Input open failed: ") + oboe::convertToText(res);
     return false;
   }
@@ -189,9 +243,21 @@ bool OboeSonarLogger::Start(const LoggerConfig& config) {
   if (res != oboe::Result::OK || !output_stream_) {
     CloseStreamsLocked();
     static_cast<void>(wav_writer_.Finish());
-    CloseIfValid(config.anchors_fd);
-    CloseIfValid(config.tx_meta_fd);
     negotiated_.last_error = std::string("Output open failed: ") + oboe::convertToText(res);
+    return false;
+  }
+
+  // Validate negotiated format, channel count, and matching sample rates before raw float* I/O.
+  const bool in_ok = input_stream_->getFormat() == oboe::AudioFormat::Float &&
+                     input_stream_->getChannelCount() == oboe::ChannelCount::Mono;
+  const bool out_ok = output_stream_->getFormat() == oboe::AudioFormat::Float &&
+                      output_stream_->getChannelCount() == oboe::ChannelCount::Mono;
+  const int in_rate = input_stream_->getSampleRate();
+  const int out_rate = output_stream_->getSampleRate();
+  if (!in_ok || !out_ok || in_rate != out_rate || in_rate != config.sample_rate_hz) {
+    CloseStreamsLocked();
+    static_cast<void>(wav_writer_.Finish());
+    negotiated_.last_error = "Negotiated stream mismatch (require mono Float32 at requested rate)";
     return false;
   }
 
@@ -199,46 +265,61 @@ bool OboeSonarLogger::Start(const LoggerConfig& config) {
   chirp_counter_ = 0U;
   active_mode_ = static_cast<std::int32_t>(config.mode);
   frames_captured_ = 0;
-  last_anchor_frame_ = -1;
+  tx_frame_idx_ = 0;
   anchor_interval_frames_ = std::max(480, config.sample_rate_hz / 10);
   stream_error_.store(false, std::memory_order_release);
+  read_error_code_.store(0, std::memory_order_release);
   total_frames_atomic_.store(0, std::memory_order_release);
   clipped_atomic_.store(false, std::memory_order_release);
   dropped_atomic_.store(0U, std::memory_order_release);
   running_.store(true, std::memory_order_release);
 
-  io_thread_ = std::thread(&OboeSonarLogger::RunIoLoop, this, config.anchors_fd, config.tx_meta_fd);
-
   // Start input before output and drain stale startup frames non-blockingly.
   res = input_stream_->requestStart();
   if (res == oboe::Result::OK) {
+    DrainInputStartupFrames();
     res = output_stream_->requestStart();
   }
   if (res != oboe::Result::OK) {
     running_.store(false, std::memory_order_release);
     CloseStreamsLocked();
-    if (io_thread_.joinable()) {
-      io_thread_.join();
-    }
     static_cast<void>(wav_writer_.Finish());
     negotiated_.last_error = std::string("Stream start failed: ") + oboe::convertToText(res);
     return false;
   }
 
+  try {
+    io_thread_ = std::thread(&OboeSonarLogger::RunIoLoop, this, anchors_fd.Get(), tx_meta_fd.Get());
+    static_cast<void>(anchors_fd.Release());
+    static_cast<void>(tx_meta_fd.Release());
+  } catch (...) {
+    running_.store(false, std::memory_order_release);
+    CloseStreamsLocked();
+    static_cast<void>(wav_writer_.Finish());
+    negotiated_.last_error = "Failed to spawn audio I/O writer thread";
+    return false;
+  }
+
   negotiated_.running = true;
-  negotiated_.sample_rate_hz = output_stream_->getSampleRate();
+  negotiated_.stream_error = false;
+  negotiated_.sample_rate_hz = out_rate;
+  negotiated_.input_sample_rate_hz = in_rate;
+  negotiated_.input_channels = input_stream_->getChannelCount();
+  negotiated_.output_channels = output_stream_->getChannelCount();
   negotiated_.input_burst_frames = input_stream_->getFramesPerBurst();
   negotiated_.output_burst_frames = output_stream_->getFramesPerBurst();
   negotiated_.exclusive_input = input_stream_->getSharingMode() == oboe::SharingMode::Exclusive;
   negotiated_.exclusive_output = output_stream_->getSharingMode() == oboe::SharingMode::Exclusive;
   negotiated_.input_device_id = input_stream_->getDeviceId();
   negotiated_.output_device_id = output_stream_->getDeviceId();
+  negotiated_.input_preset_name = InputPresetToString(input_stream_->getInputPreset());
   negotiated_.backend_name = BackendToString(output_stream_->getAudioApi());
 
   __android_log_print(ANDROID_LOG_INFO, kLogTag,  // @dista-non-rt
-                      "Started full-duplex %d Hz %s inBurst=%d outBurst=%d",
+                      "Started full-duplex %d Hz %s preset=%s inBurst=%d outBurst=%d",
                       negotiated_.sample_rate_hz, negotiated_.backend_name.c_str(),
-                      negotiated_.input_burst_frames, negotiated_.output_burst_frames);
+                      negotiated_.input_preset_name.c_str(), negotiated_.input_burst_frames,
+                      negotiated_.output_burst_frames);
   return true;
 }
 
@@ -266,26 +347,34 @@ void OboeSonarLogger::Stop() noexcept {
     static_cast<void>(wav_writer_.Finish());
   }
   negotiated_.running = false;
+  negotiated_.stream_error = stream_error_.load(std::memory_order_acquire);
   negotiated_.frames_captured = total_frames_atomic_.load(std::memory_order_acquire);
   negotiated_.dropped_samples = dropped_atomic_.load(std::memory_order_acquire);
   negotiated_.clipped = clipped_atomic_.load(std::memory_order_acquire);
   if (was_running) {
     __android_log_print(ANDROID_LOG_INFO, kLogTag,  // @dista-non-rt
-                        "Stopped logger frames=%lld dropped=%llu clipped=%d",
+                        "Stopped logger frames=%lld dropped=%llu clipped=%d err=%d",
                         static_cast<long long>(negotiated_.frames_captured),
                         static_cast<unsigned long long>(negotiated_.dropped_samples),
-                        negotiated_.clipped ? 1 : 0);
+                        negotiated_.clipped ? 1 : 0, negotiated_.stream_error ? 1 : 0);
   }
 }
 
 NegotiatedAudioInfo OboeSonarLogger::GetInfo() const {
   std::lock_guard<std::mutex> lock(control_mutex_);  // @dista-non-rt
   NegotiatedAudioInfo copy = negotiated_;
+  const bool has_err = stream_error_.load(std::memory_order_acquire);
+  const int read_err = read_error_code_.load(std::memory_order_acquire);
+  copy.stream_error = has_err;
+  if (has_err && copy.last_error.empty()) {
+    copy.last_error = (read_err != 0) ? std::string("Input read error: ") +
+                                            oboe::convertToText(static_cast<oboe::Result>(read_err))
+                                      : "Audio stream disconnected";
+  }
   copy.frames_captured = total_frames_atomic_.load(std::memory_order_acquire);
   copy.dropped_samples = dropped_atomic_.load(std::memory_order_acquire);
   copy.clipped = clipped_atomic_.load(std::memory_order_acquire);
-  copy.running =
-      running_.load(std::memory_order_acquire) && !stream_error_.load(std::memory_order_acquire);
+  copy.running = running_.load(std::memory_order_acquire) && !has_err;
   return copy;
 }
 
@@ -303,14 +392,18 @@ oboe::DataCallbackResult OboeSonarLogger::onAudioReady(oboe::AudioStream* /*audi
   int32_t frames_read = 0;
   if (input_stream_) {
     const auto read_res = input_stream_->read(rx_scratch_.data(), static_cast<int32_t>(frames), 0);
-    if (read_res && read_res.value() > 0) {
-      frames_read = read_res.value();
+    if (!read_res) {
+      read_error_code_.store(static_cast<std::int32_t>(read_res.error()),
+                             std::memory_order_release);
+      stream_error_.store(true, std::memory_order_release);
+      running_.store(false, std::memory_order_release);
+      return oboe::DataCallbackResult::Stop;
     }
+    frames_read = read_res.value();
   }
   if (frames_read > 0) {
     const auto n_read = static_cast<std::size_t>(frames_read);
-    const bool blk_clipped = clipping_detector_.ProcessBlock(rx_scratch_.data(), n_read);
-    if (blk_clipped) {
+    if (clipping_detector_.ProcessBlock(rx_scratch_.data(), n_read)) {
       clipped_atomic_.store(true, std::memory_order_release);
     }
     if (rx_ring_) {
@@ -321,41 +414,13 @@ oboe::DataCallbackResult OboeSonarLogger::onAudioReady(oboe::AudioStream* /*audi
     total_frames_atomic_.store(frames_captured_, std::memory_order_release);
   }
 
-  // 2. Record periodic CLOCK_BOOTTIME hardware anchor for offline cross-sensor sync.
-  if (anchor_ring_ && (last_anchor_frame_ < 0 ||
-                       (frames_captured_ - last_anchor_frame_) >= anchor_interval_frames_)) {
-    AudioAnchor anchor{};
-    anchor.frame_idx = frames_captured_;
-    anchor.boottime_ns = NowBoottimeNs();
-    if (input_stream_) {
-      const auto ts = input_stream_->getTimestamp(CLOCK_BOOTTIME);
-      if (ts) {
-        anchor.boottime_ns = ts.value().timestamp;
-      }
-      const auto xr = input_stream_->getXRunCount();
-      if (xr) {
-        anchor.xruns_in = xr.value();
-      }
-    }
-    if (output_stream_) {
-      const auto xr = output_stream_->getXRunCount();
-      if (xr) {
-        anchor.xruns_out = xr.value();
-      }
-    }
-    anchor.clipped = clipping_detector_.IsClipped() ? 1U : 0U;
-    anchor.dropped_samples = dropped_atomic_.load(std::memory_order_relaxed);
-    static_cast<void>(anchor_ring_->Push(&anchor, 1U));
-    last_anchor_frame_ = frames_captured_;
-  }
-
-  // 3. Emit precomputed chirp/sweep waveform periodically without allocation.
+  // 2. Emit precomputed chirp/sweep waveform using independent tx_frame_idx_ counter.
   const std::size_t wave_len = tx_waveform_.size();
   for (std::size_t i = 0U; i < frames; ++i) {
     if (cycle_cursor_ == 0U && tx_ring_) {
       TxEvent ev{};
       ev.chirp_id = chirp_counter_++;
-      ev.start_frame_idx = frames_captured_ + static_cast<std::int64_t>(i);
+      ev.start_frame_idx = tx_frame_idx_ + static_cast<std::int64_t>(i);
       ev.boottime_ns = NowBoottimeNs();
       ev.mode = active_mode_;
       static_cast<void>(tx_ring_->Push(&ev, 1U));
@@ -366,32 +431,81 @@ oboe::DataCallbackResult OboeSonarLogger::onAudioReady(oboe::AudioStream* /*audi
       cycle_cursor_ = 0U;
     }
   }
-  // Zero any remaining frames if num_frames exceeded scratch bound (defensive).
+  tx_frame_idx_ += static_cast<std::int64_t>(frames);
+
   for (std::size_t i = frames; i < static_cast<std::size_t>(num_frames); ++i) {
     out[i] = 0.0F;
   }
-
   return oboe::DataCallbackResult::Continue;
 }
 
 void OboeSonarLogger::onErrorAfterClose(oboe::AudioStream* /*audio_stream*/, oboe::Result error) {
+  read_error_code_.store(static_cast<std::int32_t>(error), std::memory_order_release);
   stream_error_.store(true, std::memory_order_release);
   running_.store(false, std::memory_order_release);
   __android_log_print(ANDROID_LOG_WARN, kLogTag,  // @dista-non-rt
                       "Oboe stream error after close: %s", oboe::convertToText(error));
 }
 
+// Queries hardware CLOCK_BOOTTIME timestamp safely off the RT callback thread (safe on API 28+).
+void OboeSonarLogger::SampleHardwareAnchor(std::int32_t& last_xruns_in,
+                                           std::int32_t& last_xruns_out,
+                                           std::int64_t& last_hw_anchor_frame,
+                                           std::int64_t anchor_interval_frames) noexcept {
+  const std::int64_t captured = total_frames_atomic_.load(std::memory_order_acquire);
+  if (last_hw_anchor_frame >= 0 && (captured - last_hw_anchor_frame) < anchor_interval_frames) {
+    return;
+  }
+  AudioAnchor anchor{};
+  anchor.frame_idx = captured;
+  anchor.boottime_ns = NowBoottimeNs();
+  anchor.ts_source = "clock_gettime_fallback";
+  if (input_stream_) {
+    const auto ts = input_stream_->getTimestamp(CLOCK_BOOTTIME);
+    if (ts) {
+      // Pair hardware timestamp strictly with its matching hardware frame position.
+      anchor.frame_idx = ts.value().position;
+      anchor.boottime_ns = ts.value().timestamp;
+      anchor.ts_source = "hw_ts";
+    }
+    const auto xr = input_stream_->getXRunCount();
+    if (xr) {
+      last_xruns_in = xr.value();
+    }
+  }
+  if (output_stream_) {
+    const auto xr = output_stream_->getXRunCount();
+    if (xr) {
+      last_xruns_out = xr.value();
+    }
+  }
+  anchor.xruns_in = last_xruns_in;
+  anchor.xruns_out = last_xruns_out;
+  anchor.clipped = clipped_atomic_.load(std::memory_order_acquire) ? 1U : 0U;
+  anchor.dropped_samples = dropped_atomic_.load(std::memory_order_acquire);
+  if (anchor_ring_) {
+    static_cast<void>(anchor_ring_->Push(&anchor, 1U));
+  }
+  last_hw_anchor_frame = captured;
+}
+
 void OboeSonarLogger::RunIoLoop(int anchors_fd, int tx_meta_fd) noexcept {
+  ScopedFd anchors_guard(anchors_fd);
+  ScopedFd tx_guard(tx_meta_fd);
+
   constexpr const char* kAnchorHeader =
-      "frame_idx,t_boottime_ns,xruns_in,xruns_out,clipped,dropped_samples\n";
+      "frame_idx,t_boottime_ns,xruns_in,xruns_out,clipped,dropped_samples,ts_source\n";
   constexpr const char* kTxHeader = "chirp_id,start_frame_idx,t_boottime_ns,mode\n";
-  static_cast<void>(WriteAllFd(anchors_fd, kAnchorHeader, std::strlen(kAnchorHeader)));
-  static_cast<void>(WriteAllFd(tx_meta_fd, kTxHeader, std::strlen(kTxHeader)));
+  static_cast<void>(WriteAllFd(anchors_guard.Get(), kAnchorHeader, std::strlen(kAnchorHeader)));
+  static_cast<void>(WriteAllFd(tx_guard.Get(), kTxHeader, std::strlen(kTxHeader)));
 
   std::vector<float> pcm_chunk(kIoChunkSamples, 0.0F);
   std::array<AudioAnchor, 16> anchor_chunk{};
   std::array<TxEvent, 16> tx_chunk{};
-  std::array<char, 160> line_buf{};
+  std::array<char, 200> line_buf{};
+  std::int32_t last_xruns_in = 0;
+  std::int32_t last_xruns_out = 0;
+  std::int64_t last_hw_anchor_frame = -1;
 
   auto drain_once = [&]() {
     bool did_work = false;
@@ -406,13 +520,15 @@ void OboeSonarLogger::RunIoLoop(int anchors_fd, int tx_meta_fd) noexcept {
       const std::size_t n = anchor_ring_->Pop(anchor_chunk.data(), anchor_chunk.size());
       for (std::size_t i = 0U; i < n; ++i) {
         const auto& a = anchor_chunk[i];
-        const int len = std::snprintf(
-            line_buf.data(), line_buf.size(), "%lld,%lld,%d,%d,%u,%llu\n",
-            static_cast<long long>(a.frame_idx), static_cast<long long>(a.boottime_ns),
-            static_cast<int>(a.xruns_in), static_cast<int>(a.xruns_out),
-            static_cast<unsigned>(a.clipped), static_cast<unsigned long long>(a.dropped_samples));
+        const int len =
+            std::snprintf(line_buf.data(), line_buf.size(), "%lld,%lld,%d,%d,%u,%llu,%s\n",
+                          static_cast<long long>(a.frame_idx),
+                          static_cast<long long>(a.boottime_ns), static_cast<int>(a.xruns_in),
+                          static_cast<int>(a.xruns_out), static_cast<unsigned>(a.clipped),
+                          static_cast<unsigned long long>(a.dropped_samples), a.ts_source);
         if (len > 0) {
-          static_cast<void>(WriteAllFd(anchors_fd, line_buf.data(), static_cast<std::size_t>(len)));
+          static_cast<void>(
+              WriteAllFd(anchors_guard.Get(), line_buf.data(), static_cast<std::size_t>(len)));
         }
         did_work = true;
       }
@@ -426,7 +542,8 @@ void OboeSonarLogger::RunIoLoop(int anchors_fd, int tx_meta_fd) noexcept {
             static_cast<unsigned long long>(e.chirp_id), static_cast<long long>(e.start_frame_idx),
             static_cast<long long>(e.boottime_ns), static_cast<int>(e.mode));
         if (len > 0) {
-          static_cast<void>(WriteAllFd(tx_meta_fd, line_buf.data(), static_cast<std::size_t>(len)));
+          static_cast<void>(
+              WriteAllFd(tx_guard.Get(), line_buf.data(), static_cast<std::size_t>(len)));
         }
         did_work = true;
       }
@@ -435,17 +552,15 @@ void OboeSonarLogger::RunIoLoop(int anchors_fd, int tx_meta_fd) noexcept {
   };
 
   while (running_.load(std::memory_order_acquire)) {
+    SampleHardwareAnchor(last_xruns_in, last_xruns_out, last_hw_anchor_frame,
+                         anchor_interval_frames_);
     if (!drain_once()) {
       std::this_thread::sleep_for(std::chrono::milliseconds(5));  // @dista-non-rt
     }
   }
-  // Final flush after RT stream has stopped.
   while (drain_once()) {
   }
-
   static_cast<void>(wav_writer_.Finish());
-  CloseIfValid(anchors_fd);
-  CloseIfValid(tx_meta_fd);
 }
 
 }  // namespace dista::android_audio

@@ -8,6 +8,7 @@
 #include <cstdio>
 #include <cstring>
 #include <limits>
+#include <stdexcept>
 #include <thread>
 #include <vector>
 
@@ -55,6 +56,12 @@ TEST(ClippingDetectorTest, FlagsSaturationAndNonFiniteSamples) {
   const std::array<float, 2> nan_blk = {0.0F, std::numeric_limits<float>::quiet_NaN()};
   EXPECT_TRUE(det.ProcessBlock(nan_blk.data(), nan_blk.size()));
   EXPECT_TRUE(det.IsClipped());
+}
+
+TEST(SpscRingBufferTest, RejectsOverflowCapacity) {
+  const std::size_t too_large =
+      (std::size_t{1} << (std::numeric_limits<std::size_t>::digits - 1)) + 1U;
+  EXPECT_THROW(dista::rt::SpscRingBuffer<float> ring(too_large), std::invalid_argument);
 }
 
 TEST(SpscRingBufferTest, HandlesSaturationAndCountsDrops) {

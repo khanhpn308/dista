@@ -21,10 +21,11 @@ data class SessionAudioFiles(
 )
 
 /**
- * Narrow JNI facade over the C++17 Oboe full-duplex logger.
+ * Thread-safe narrow JNI facade over the C++17 Oboe full-duplex logger.
  * Passes TOCTOU-safe integer file descriptors via ParcelFileDescriptor (never raw paths).
  */
 class NativeAudioLogger : AutoCloseable {
+    private val handleLock = Any()
     private var nativeHandle: Long = nativeCreate()
 
     private external fun nativeCreate(): Long
@@ -60,55 +61,64 @@ class NativeAudioLogger : AutoCloseable {
         config: AudioCaptureConfig,
         files: SessionAudioFiles,
     ): Boolean {
-        check(nativeHandle != 0L) { "NativeAudioLogger is already closed" }
-        require(config.sampleRateHz > 0) { "sampleRateHz must be positive" }
-        require(config.amplitude > 0.0 && config.amplitude <= 1.0) { "amplitude must be in (0, 1]" }
+        val validationErrors = config.validate()
+        require(validationErrors.isEmpty()) { validationErrors.joinToString("; ") }
 
         val pfdMode =
             ParcelFileDescriptor.MODE_CREATE or
                 ParcelFileDescriptor.MODE_WRITE_ONLY or
                 ParcelFileDescriptor.MODE_TRUNCATE
 
-        return ParcelFileDescriptor.open(files.wavFile, pfdMode).use { wavPfd ->
-            ParcelFileDescriptor.open(files.anchorsFile, pfdMode).use { anchorsPfd ->
-                ParcelFileDescriptor.open(files.txMetaFile, pfdMode).use { txPfd ->
-                    nativeStart(
-                        handle = nativeHandle,
-                        mode = if (config.mode == LoggerMode.PROFILING_SWEEP) 1 else 0,
-                        sampleRateHz = config.sampleRateHz,
-                        f0Hz = config.f0Hz,
-                        bandwidthHz = config.bandwidthHz,
-                        chirpDurationS = config.chirpDurationS,
-                        interChirpGapS = config.interChirpGapS,
-                        sweepStartHz = config.sweepStartHz,
-                        sweepEndHz = config.sweepEndHz,
-                        sweepDurationS = config.sweepDurationS,
-                        periodS = config.periodS,
-                        amplitude = config.amplitude,
-                        inputDeviceId = config.inputDeviceId,
-                        outputDeviceId = config.outputDeviceId,
-                        wavFd = wavPfd.fd,
-                        anchorsFd = anchorsPfd.fd,
-                        txMetaFd = txPfd.fd,
-                    )
+        return synchronized(handleLock) {
+            check(nativeHandle != 0L) { "NativeAudioLogger is already closed" }
+            ParcelFileDescriptor.open(files.wavFile, pfdMode).use { wavPfd ->
+                ParcelFileDescriptor.open(files.anchorsFile, pfdMode).use { anchorsPfd ->
+                    ParcelFileDescriptor.open(files.txMetaFile, pfdMode).use { txPfd ->
+                        nativeStart(
+                            handle = nativeHandle,
+                            mode = if (config.mode == LoggerMode.PROFILING_SWEEP) 1 else 0,
+                            sampleRateHz = config.sampleRateHz,
+                            f0Hz = config.f0Hz,
+                            bandwidthHz = config.bandwidthHz,
+                            chirpDurationS = config.chirpDurationS,
+                            interChirpGapS = config.interChirpGapS,
+                            sweepStartHz = config.sweepStartHz,
+                            sweepEndHz = config.sweepEndHz,
+                            sweepDurationS = config.sweepDurationS,
+                            periodS = config.periodS,
+                            amplitude = config.amplitude,
+                            inputDeviceId = config.inputDeviceId,
+                            outputDeviceId = config.outputDeviceId,
+                            wavFd = wavPfd.fd,
+                            anchorsFd = anchorsPfd.fd,
+                            txMetaFd = txPfd.fd,
+                        )
+                    }
                 }
             }
         }
     }
 
     fun stop() {
-        if (nativeHandle != 0L) {
-            nativeStop(nativeHandle)
+        synchronized(handleLock) {
+            if (nativeHandle != 0L) {
+                nativeStop(nativeHandle)
+            }
         }
     }
 
-    fun getStatusJson(): String = if (nativeHandle != 0L) nativeGetStatusJson(nativeHandle) else "{}"
+    fun getStatusJson(): String =
+        synchronized(handleLock) {
+            if (nativeHandle != 0L) nativeGetStatusJson(nativeHandle) else "{}"
+        }
 
     override fun close() {
-        if (nativeHandle != 0L) {
-            val handle = nativeHandle
-            nativeHandle = 0L
-            nativeDestroy(handle)
+        synchronized(handleLock) {
+            if (nativeHandle != 0L) {
+                val handle = nativeHandle
+                nativeHandle = 0L
+                nativeDestroy(handle)
+            }
         }
     }
 

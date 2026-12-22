@@ -3,6 +3,8 @@
 #include <atomic>
 #include <cstddef>
 #include <cstdint>
+#include <limits>
+#include <stdexcept>
 #include <vector>
 
 namespace dista::rt {
@@ -80,7 +82,11 @@ class SpscRingBuffer {
 
  private:
   static std::size_t ValidateCapacity(std::size_t cap) {
-    // Round up to at least 2 and ensure power of two.
+    constexpr std::size_t kMaxPow2 =
+        (std::size_t{1} << (std::numeric_limits<std::size_t>::digits - 1));
+    if (cap > kMaxPow2) {
+      throw std::invalid_argument("SpscRingBuffer capacity exceeds max power of two");
+    }
     std::size_t value = cap < 2U ? 2U : 1U;
     while (value < cap) {
       value <<= 1U;

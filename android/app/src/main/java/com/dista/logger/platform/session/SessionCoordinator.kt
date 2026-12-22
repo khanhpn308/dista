@@ -30,6 +30,7 @@ data class CoordinatorSnapshot(
 class SessionCoordinator(
     private val context: Context,
 ) : AutoCloseable {
+    private val lifecycleLock = Any()
     private val audioLogger = NativeAudioLogger()
     private val cameraLogger = Camera2Logger(context)
     private val imuLogger = ImuLogger(context)
@@ -48,27 +49,71 @@ class SessionCoordinator(
         return hasAudio && hasCamera
     }
 
-    fun startSession(audioConfig: AudioCaptureConfig): Boolean {
-        val precheckError = validateStartPreconditions(audioConfig)
-        val sessionDir =
-            if (precheckError == null) {
-                prepareSessionDir(audioConfig)
-            } else {
-                lastError = precheckError
-                null
+    fun startSession(audioConfig: AudioCaptureConfig): Boolean =
+        synchronized(lifecycleLock) {
+            val precheckError = validateStartPreconditions(audioConfig)
+            val sessionDir =
+                if (precheckError == null) {
+                    prepareSessionDir(audioConfig)
+                } else {
+                    lastError = precheckError
+                    null
+                }
+            val started =
+                if (sessionDir != null) {
+                    launchSensors(sessionDir, audioConfig)
+                } else {
+                    false
+                }
+            if (started) {
+                activeSessionDir = sessionDir
+                recording = true
+                lastError = null
             }
-        val started =
-            if (sessionDir != null) {
-                launchSensors(sessionDir, audioConfig)
-            } else {
-                false
-            }
-        if (started) {
-            activeSessionDir = sessionDir
-            recording = true
-            lastError = null
+            started
         }
-        return started
+
+    fun stopSession() {
+        synchronized(lifecycleLock) {
+            if (!recording) {
+                return
+            }
+            stopAllSensorsLocked()
+            recording = false
+        }
+    }
+
+    fun snapshot(): CoordinatorSnapshot =
+        synchronized(lifecycleLock) {
+            val audioJson = audioLogger.getStatusJson()
+            if (recording && audioJson.contains("\"stream_error\":true")) {
+                stopAllSensorsLocked()
+                recording = false
+                lastError = "Audio stream disconnected or encountered an I/O error"
+            }
+            CoordinatorSnapshot(
+                isRecording = recording,
+                sessionDirPath = activeSessionDir?.absolutePath,
+                audioStatusJson = audioJson,
+                cameraFrames = cameraLogger.getFrameCount(),
+                imuSamples = imuLogger.getSampleCount(),
+                supportsUnprocessed = NativeAudioLogger.supportsUnprocessed(context),
+                lastError = lastError ?: cameraLogger.getLastError() ?: imuLogger.getLastError(),
+            )
+        }
+
+    override fun close() {
+        synchronized(lifecycleLock) {
+            stopAllSensorsLocked()
+            recording = false
+            audioLogger.close()
+        }
+    }
+
+    private fun stopAllSensorsLocked() {
+        audioLogger.stop()
+        cameraLogger.stop()
+        imuLogger.stop()
     }
 
     private fun prepareSessionDir(audioConfig: AudioCaptureConfig): File? {
@@ -100,8 +145,18 @@ class SessionCoordinator(
             lastError = "Failed to start Oboe full-duplex audio stream"
             return false
         }
-        imuLogger.start(File(sessionDir, "imu.csv"))
-        cameraLogger.start(File(sessionDir, "camera_luma.bin"), File(sessionDir, "camera_frames.csv"))
+        if (!imuLogger.start(File(sessionDir, "imu.csv"))) {
+            audioLogger.stop()
+            lastError = imuLogger.getLastError() ?: "Failed to start IMU logger"
+            return false
+        }
+        if (!cameraLogger.start(File(sessionDir, "camera_luma.bin"), File(sessionDir, "camera_frames.csv"))) {
+            cameraLogger.stop()
+            imuLogger.stop()
+            audioLogger.stop()
+            lastError = cameraLogger.getLastError() ?: "Failed to start Camera2 logger"
+            return false
+        }
         return true
     }
 
@@ -129,32 +184,6 @@ class SessionCoordinator(
             audioConfig = audioConfig,
             cameraMetadata = cameraLogger.queryBackCameraMetadata(),
         )
-    }
-
-    fun stopSession() {
-        if (!recording) {
-            return
-        }
-        audioLogger.stop()
-        cameraLogger.stop()
-        imuLogger.stop()
-        recording = false
-    }
-
-    fun snapshot(): CoordinatorSnapshot =
-        CoordinatorSnapshot(
-            isRecording = recording,
-            sessionDirPath = activeSessionDir?.absolutePath,
-            audioStatusJson = audioLogger.getStatusJson(),
-            cameraFrames = cameraLogger.getFrameCount(),
-            imuSamples = imuLogger.getSampleCount(),
-            supportsUnprocessed = NativeAudioLogger.supportsUnprocessed(context),
-            lastError = lastError ?: cameraLogger.getLastError() ?: imuLogger.getLastError(),
-        )
-
-    override fun close() {
-        stopSession()
-        audioLogger.close()
     }
 
     private fun buildSessionId(mode: LoggerMode): String {

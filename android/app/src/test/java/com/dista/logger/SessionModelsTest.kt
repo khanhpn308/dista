@@ -1,5 +1,6 @@
 package com.dista.logger
 
+import com.dista.logger.platform.imu.PerSensorMonotonicGate
 import com.dista.logger.platform.session.AudioCaptureConfig
 import com.dista.logger.platform.session.CameraMetadataSnapshot
 import com.dista.logger.platform.session.LoggerMode
@@ -33,12 +34,39 @@ class SessionModelsTest {
     }
 
     @Test
+    fun rejectsNonFiniteValuesInAudioConfig() {
+        val cfg =
+            AudioCaptureConfig(
+                f0Hz = Double.NaN,
+                amplitude = Double.NaN,
+                periodS = Double.POSITIVE_INFINITY,
+            )
+        val errors = cfg.validate()
+        assertEquals(3, errors.size)
+    }
+
+    @Test
+    fun perSensorMonotonicGateAllowsInterleavedAccelAndGyro() {
+        val gate = PerSensorMonotonicGate()
+        val accel = 1
+        val gyro = 4
+        assertTrue(gate.accept(gyro, 1_000L))
+        // Interleaved accel sample with earlier timestamp than gyro MUST be accepted.
+        assertTrue(gate.accept(accel, 950L))
+        assertTrue(gate.accept(gyro, 1_004L))
+        assertTrue(gate.accept(accel, 954L))
+        // Out-of-order sample for the SAME sensor MUST be rejected.
+        assertFalse(gate.accept(accel, 900L))
+        assertFalse(gate.accept(gyro, 1_000L))
+    }
+
+    @Test
     fun sessionMetadataSerializesClockAndCameraFields() {
         val meta =
             SessionMetadata(
                 sessionId = "session_test",
                 mode = LoggerMode.PROFILING_SWEEP,
-                deviceModel = "Pixel \"Test\"",
+                deviceModel = "Pixel \"Test\"\u0007",
                 sdkInt = 35,
                 supportsUnprocessed = true,
                 boottimeAnchorNs = 1000L,
@@ -60,6 +88,6 @@ class SessionModelsTest {
         assertTrue(json.contains(""""mode": "profiling_sweep""""))
         assertTrue(json.contains(""""clock_offset_boottime_minus_monotonic_ns": 100"""))
         assertTrue(json.contains(""""timestamp_source":"REALTIME""""))
-        assertTrue(json.contains("""Pixel \"Test\""""))
+        assertTrue(json.contains("""Pixel \"Test\"\u0007"""))
     }
 }

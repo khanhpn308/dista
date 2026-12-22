@@ -127,7 +127,7 @@ def analyze_profiling_response(
         raise ValueError("no frequency bins overlapped [f_start_hz, f_end_hz]")
 
     gains_arr = np.array([g[1] for g in raw_gains], dtype=np.float64)
-    # Use 90th-percentile gain as reference so a single narrowband notch does not skew peak.
+    # Reference peak gain bin across the measured profiling sweep.
     ref_peak_idx = int(np.argmax(gains_arr))
     peak_freq_hz = raw_gains[ref_peak_idx][0]
     peak_gain_db = float(gains_arr[ref_peak_idx])

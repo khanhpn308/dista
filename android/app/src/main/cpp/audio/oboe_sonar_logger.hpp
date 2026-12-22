@@ -37,9 +37,9 @@ struct LoggerConfig {
   double amplitude = 0.8;
   int input_device_id = 0;
   int output_device_id = 0;
-  int wav_fd = -1;      // Owned (dup'd) fd; closed by WavWriter on stop/failure.
-  int anchors_fd = -1;  // Owned (dup'd) fd; closed by I/O thread on stop/failure.
-  int tx_meta_fd = -1;  // Owned (dup'd) fd; closed by I/O thread on stop/failure.
+  int wav_fd = -1;      // Owned (dup'd) fd; closed by WavWriter or error cleanup.
+  int anchors_fd = -1;  // Owned (dup'd) fd; closed by I/O thread or error cleanup.
+  int tx_meta_fd = -1;  // Owned (dup'd) fd; closed by I/O thread or error cleanup.
 };
 
 struct AudioAnchor {
@@ -49,6 +49,7 @@ struct AudioAnchor {
   std::int32_t xruns_out = 0;
   std::uint8_t clipped = 0;
   std::uint64_t dropped_samples = 0;
+  const char* ts_source = "clock_gettime_fallback";
 };
 
 struct TxEvent {
@@ -60,13 +61,18 @@ struct TxEvent {
 
 struct NegotiatedAudioInfo {
   bool running = false;
+  bool stream_error = false;
   int sample_rate_hz = 0;
+  int input_sample_rate_hz = 0;
+  int input_channels = 0;
+  int output_channels = 0;
   int input_burst_frames = 0;
   int output_burst_frames = 0;
   bool exclusive_input = false;
   bool exclusive_output = false;
   int input_device_id = 0;
   int output_device_id = 0;
+  std::string input_preset_name;
   std::int64_t frames_captured = 0;
   std::uint64_t dropped_samples = 0;
   bool clipped = false;
@@ -97,6 +103,10 @@ class OboeSonarLogger final : public oboe::AudioStreamDataCallback,
 
  private:
   void RunIoLoop(int anchors_fd, int tx_meta_fd) noexcept;
+  void DrainInputStartupFrames() noexcept;
+  void SampleHardwareAnchor(std::int32_t& last_xruns_in, std::int32_t& last_xruns_out,
+                            std::int64_t& last_hw_anchor_frame,
+                            std::int64_t anchor_interval_frames) noexcept;
   void CloseStreamsLocked() noexcept;
   static std::int64_t NowBoottimeNs() noexcept;
   static bool WriteAllFd(int fd, const char* data, std::size_t len) noexcept;
@@ -119,11 +129,12 @@ class OboeSonarLogger final : public oboe::AudioStreamDataCallback,
   std::uint64_t chirp_counter_ = 0U;
   std::int32_t active_mode_ = 0;
   std::int64_t frames_captured_ = 0;
-  std::int64_t last_anchor_frame_ = -1;
+  std::int64_t tx_frame_idx_ = 0;
   std::int64_t anchor_interval_frames_ = 4800;
 
   std::atomic<bool> running_{false};
   std::atomic<bool> stream_error_{false};
+  std::atomic<std::int32_t> read_error_code_{0};
   std::atomic<std::int64_t> total_frames_atomic_{0};
   std::atomic<bool> clipped_atomic_{false};
   std::atomic<std::uint64_t> dropped_atomic_{0};
