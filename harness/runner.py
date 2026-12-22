@@ -22,7 +22,7 @@ ROOT = Path(__file__).resolve().parent.parent
 
 STAGE_REQUIRED_GATES: dict[str, tuple[str, ...]] = {
     "python": ("format_lint", "typecheck", "unit_test"),
-    "native_host": ("format", "static_analysis", "host_test_asan", "math_equivalence"),
+    "native_host": ("format", "host_test_asan", "static_analysis", "math_equivalence"),
     "android": (
         "build",
         "android_lint",

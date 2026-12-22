@@ -62,7 +62,7 @@
       }
     },
     "native_host": {
-      "enabled": false,
+      "enabled": true,
       "gates": {
         "format": {
           "commands": [
