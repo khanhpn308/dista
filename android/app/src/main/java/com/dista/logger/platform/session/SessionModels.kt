@@ -1,0 +1,135 @@
+package com.dista.logger.platform.session
+
+import java.util.Locale
+
+enum class LoggerMode(
+    val wireName: String,
+    val displayLabel: String,
+) {
+    SONAR_UP_DOWN("sonar_up_down", "Sonar Up-Down (16-20 kHz)"),
+    PROFILING_SWEEP("profiling_sweep", "Profiling Sweep (15-22 kHz)"),
+}
+
+data class AudioCaptureConfig(
+    val mode: LoggerMode = LoggerMode.SONAR_UP_DOWN,
+    val sampleRateHz: Int = DEFAULT_SAMPLE_RATE_HZ,
+    val f0Hz: Double = DEFAULT_F0_HZ,
+    val bandwidthHz: Double = DEFAULT_BANDWIDTH_HZ,
+    val chirpDurationS: Double = DEFAULT_CHIRP_DURATION_S,
+    val interChirpGapS: Double = DEFAULT_INTER_CHIRP_GAP_S,
+    val sweepStartHz: Double = DEFAULT_SWEEP_START_HZ,
+    val sweepEndHz: Double = DEFAULT_SWEEP_END_HZ,
+    val sweepDurationS: Double = DEFAULT_SWEEP_DURATION_S,
+    val periodS: Double = DEFAULT_PERIOD_S,
+    val amplitude: Double = DEFAULT_AMPLITUDE,
+    val inputDeviceId: Int = 0,
+    val outputDeviceId: Int = 0,
+) {
+    fun validate(): List<String> {
+        val errors = mutableListOf<String>()
+        val nyquistHz = sampleRateHz * NYQUIST_FACTOR
+        if (sampleRateHz <= 0) errors += "sampleRateHz must be positive"
+        if (!isBandValid(f0Hz, f0Hz + bandwidthHz, nyquistHz)) {
+            errors += "Chirp band must stay within (0, Nyquist)"
+        }
+        if (!isBandValid(sweepStartHz, sweepEndHz, nyquistHz)) {
+            errors += "Sweep band must stay within (0, Nyquist)"
+        }
+        if (amplitude <= 0.0 || amplitude > 1.0) errors += "amplitude must be in (0, 1]"
+        if (chirpDurationS <= 0.0 || interChirpGapS < 0.0 || periodS <= 0.0) {
+            errors += "Durations must be positive (gap >= 0)"
+        }
+        return errors
+    }
+
+    private fun isBandValid(
+        startHz: Double,
+        endHz: Double,
+        nyquistHz: Double,
+    ): Boolean = startHz > 0.0 && endHz > startHz && endHz < nyquistHz
+
+    companion object {
+        const val DEFAULT_SAMPLE_RATE_HZ = 48_000
+        const val DEFAULT_F0_HZ = 16_000.0
+        const val DEFAULT_BANDWIDTH_HZ = 4_000.0
+        const val DEFAULT_CHIRP_DURATION_S = 0.005
+        const val DEFAULT_INTER_CHIRP_GAP_S = 0.025
+        const val DEFAULT_SWEEP_START_HZ = 15_000.0
+        const val DEFAULT_SWEEP_END_HZ = 22_000.0
+        const val DEFAULT_SWEEP_DURATION_S = 0.100
+        const val DEFAULT_PERIOD_S = 0.060
+        const val DEFAULT_AMPLITUDE = 0.8
+        private const val NYQUIST_FACTOR = 0.5
+    }
+}
+
+data class CameraMetadataSnapshot(
+    val cameraId: String,
+    val widthPx: Int,
+    val heightPx: Int,
+    val timestampSource: String,
+    val intrinsics: List<Float>,
+    val distortion: List<Float>,
+)
+
+data class SessionMetadata(
+    val sessionId: String,
+    val mode: LoggerMode,
+    val deviceModel: String,
+    val sdkInt: Int,
+    val supportsUnprocessed: Boolean,
+    val boottimeAnchorNs: Long,
+    val monotonicAnchorNs: Long,
+    val clockOffsetBoottimeMinusMonotonicNs: Long,
+    val audioConfig: AudioCaptureConfig,
+    val cameraMetadata: CameraMetadataSnapshot?,
+) {
+    fun toJson(): String {
+        val camJson =
+            cameraMetadata?.let { cam ->
+                val intr = cam.intrinsics.joinToString(",") { formatFloat(it) }
+                val dist = cam.distortion.joinToString(",") { formatFloat(it) }
+                """{"camera_id":"${escapeJson(cam.cameraId)}","width_px":${cam.widthPx},""" +
+                    """"height_px":${cam.heightPx},"timestamp_source":"${escapeJson(cam.timestampSource)}",""" +
+                    """"lens_intrinsic_calibration":[$intr],"lens_distortion":[$dist]}"""
+            } ?: "null"
+        return """{
+  "schema_version": 1,
+  "session_id": "${escapeJson(sessionId)}",
+  "mode": "${mode.wireName}",
+  "device_model": "${escapeJson(deviceModel)}",
+  "android_sdk_int": $sdkInt,
+  "supports_audio_source_unprocessed": $supportsUnprocessed,
+  "clock_boottime_anchor_ns": $boottimeAnchorNs,
+  "clock_monotonic_anchor_ns": $monotonicAnchorNs,
+  "clock_offset_boottime_minus_monotonic_ns": $clockOffsetBoottimeMinusMonotonicNs,
+  "audio_config": {
+    "sample_rate_hz": ${audioConfig.sampleRateHz},
+    "f0_hz": ${formatDouble(audioConfig.f0Hz)},
+    "bandwidth_hz": ${formatDouble(audioConfig.bandwidthHz)},
+    "chirp_duration_s": ${formatDouble(audioConfig.chirpDurationS)},
+    "inter_chirp_gap_s": ${formatDouble(audioConfig.interChirpGapS)},
+    "sweep_start_hz": ${formatDouble(audioConfig.sweepStartHz)},
+    "sweep_end_hz": ${formatDouble(audioConfig.sweepEndHz)},
+    "sweep_duration_s": ${formatDouble(audioConfig.sweepDurationS)},
+    "period_s": ${formatDouble(audioConfig.periodS)},
+    "amplitude": ${formatDouble(audioConfig.amplitude)},
+    "input_device_id": ${audioConfig.inputDeviceId},
+    "output_device_id": ${audioConfig.outputDeviceId}
+  },
+  "camera": $camJson
+}
+"""
+    }
+
+    private fun escapeJson(value: String): String =
+        value
+            .replace("\\", "\\\\")
+            .replace("\"", "\\\"")
+            .replace("\n", "\\n")
+            .replace("\r", "\\r")
+
+    private fun formatFloat(value: Float): String = String.format(Locale.US, "%.6f", value)
+
+    private fun formatDouble(value: Double): String = String.format(Locale.US, "%.6f", value)
+}

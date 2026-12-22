@@ -25,9 +25,9 @@
       "agp": "9.5.0",
       "gradle": "9.6.0",
       "kotlin_mode": "built-in",
-      "compose_bom": "2026.12.00",
+      "compose_bom": "2026.09.00",
       "oboe": "1.11.2",
-      "detekt": "2.0.0",
+      "detekt": "2.0.0-alpha.8",
       "abis": [
         "arm64-v8a"
       ]
@@ -101,7 +101,7 @@
       }
     },
     "android": {
-      "enabled": false,
+      "enabled": true,
       "gates": {
         "build": {
           "commands": [

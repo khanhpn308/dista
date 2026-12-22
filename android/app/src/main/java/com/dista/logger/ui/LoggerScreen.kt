@@ -1,0 +1,196 @@
+package com.dista.logger.ui
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.dp
+import com.dista.logger.platform.audio.AudioRouteOption
+import com.dista.logger.platform.session.LoggerMode
+
+@Composable
+fun LoggerScreen(
+    state: LoggerUiState,
+    onRequestPermissions: () -> Unit,
+    onOpenSettings: () -> Unit,
+    onSelectMode: (LoggerMode) -> Unit,
+    onSelectOutput: (Int) -> Unit,
+    onSelectInput: (Int) -> Unit,
+    onToggleRecording: () -> Unit,
+) {
+    Column(
+        modifier =
+            Modifier
+                .fillMaxSize()
+                .verticalScroll(rememberScrollState())
+                .padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Text("Dista Module D Logger", style = MaterialTheme.typography.headlineSmall)
+        Text(
+            text = "48 kHz UNPROCESSED Oboe • Camera2 YUV_420_888 • IMU (CLOCK_BOOTTIME)",
+            style = MaterialTheme.typography.bodySmall,
+        )
+
+        CapabilityCard(state = state)
+
+        if (!state.hasPermissions) {
+            PermissionCard(
+                onRequestPermissions = onRequestPermissions,
+                onOpenSettings = onOpenSettings,
+            )
+        }
+
+        ModeSelectorCard(
+            selectedMode = state.mode,
+            enabled = !state.isRecording,
+            onSelectMode = onSelectMode,
+        )
+
+        RouteSelectorCard(
+            title = "Speaker Output Route",
+            routes = state.outputRoutes,
+            selectedId = state.selectedOutputId,
+            enabled = !state.isRecording,
+            onSelect = onSelectOutput,
+        )
+
+        RouteSelectorCard(
+            title = "Microphone Input Route",
+            routes = state.inputRoutes,
+            selectedId = state.selectedInputId,
+            enabled = !state.isRecording,
+            onSelect = onSelectInput,
+        )
+
+        Button(
+            onClick = onToggleRecording,
+            enabled = state.hasPermissions,
+            modifier =
+                Modifier
+                    .fillMaxWidth()
+                    .semantics { contentDescription = if (state.isRecording) "Stop logging" else "Start logging" },
+        ) {
+            Text(if (state.isRecording) "STOP RECORDING" else "START RECORDING")
+        }
+
+        StatusCard(state = state)
+    }
+}
+
+@Composable
+private fun CapabilityCard(state: LoggerUiState) {
+    Card(modifier = Modifier.fillMaxWidth()) {
+        Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            val unprocText = if (state.supportsUnprocessed) "SUPPORTED" else "NOT REPORTED"
+            Text("UNPROCESSED Audio Source: $unprocText", style = MaterialTheme.typography.bodyMedium)
+            val permText = if (state.hasPermissions) "GRANTED" else "MISSING"
+            Text("Mic + Camera Permissions: $permText", style = MaterialTheme.typography.bodyMedium)
+        }
+    }
+}
+
+@Composable
+private fun PermissionCard(
+    onRequestPermissions: () -> Unit,
+    onOpenSettings: () -> Unit,
+) {
+    Card(modifier = Modifier.fillMaxWidth()) {
+        Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("Grant Microphone and Camera permissions to start logging.")
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(onClick = onRequestPermissions) { Text("Grant") }
+                OutlinedButton(onClick = onOpenSettings) { Text("Settings") }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ModeSelectorCard(
+    selectedMode: LoggerMode,
+    enabled: Boolean,
+    onSelectMode: (LoggerMode) -> Unit,
+) {
+    Card(modifier = Modifier.fillMaxWidth()) {
+        Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text("Capture Mode", style = MaterialTheme.typography.titleSmall)
+            LoggerMode.entries.forEach { mode ->
+                val isSelected = mode == selectedMode
+                if (isSelected) {
+                    Button(
+                        onClick = { onSelectMode(mode) },
+                        enabled = enabled,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text(mode.displayLabel)
+                    }
+                } else {
+                    OutlinedButton(
+                        onClick = { onSelectMode(mode) },
+                        enabled = enabled,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text(mode.displayLabel)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun RouteSelectorCard(
+    title: String,
+    routes: List<AudioRouteOption>,
+    selectedId: Int,
+    enabled: Boolean,
+    onSelect: (Int) -> Unit,
+) {
+    Card(modifier = Modifier.fillMaxWidth()) {
+        Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text(title, style = MaterialTheme.typography.titleSmall)
+            routes.forEach { route ->
+                val label = if (route.deviceId == selectedId) "Selected: ${route.label}" else route.label
+                OutlinedButton(
+                    onClick = { onSelect(route.deviceId) },
+                    enabled = enabled,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text(label)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun StatusCard(state: LoggerUiState) {
+    Card(modifier = Modifier.fillMaxWidth()) {
+        Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text("Session Telemetry", style = MaterialTheme.typography.titleSmall)
+            Text("Camera Frames: ${state.cameraFrames}")
+            Text("IMU Samples: ${state.imuSamples}")
+            Text("Audio JSON: ${state.audioStatusJson}", style = MaterialTheme.typography.bodySmall)
+            state.sessionDirPath?.let { path ->
+                Text("Saved to: $path", style = MaterialTheme.typography.bodySmall)
+            }
+            state.errorMessage?.let { err ->
+                Text("Error: $err", color = MaterialTheme.colorScheme.error)
+            }
+        }
+    }
+}

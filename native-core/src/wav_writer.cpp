@@ -114,7 +114,8 @@ bool WavWriter::WriteHeader() noexcept {
       data_bytes_written_ > (max_u32 - 36U) ? (max_u32 - 36U) : data_bytes_written_;
   const auto data_size = static_cast<std::uint32_t>(clamped_data);
   const auto riff_size = static_cast<std::uint32_t>(clamped_data + 36U);
-  const auto block_align = static_cast<std::uint16_t>(channels_ * (kBitsPerSampleFloat32 / 8U));
+  const auto block_align = static_cast<std::uint16_t>(static_cast<std::uint32_t>(channels_) *
+                                                      (kBitsPerSampleFloat32 / 8U));
   const auto byte_rate =
       static_cast<std::uint32_t>(sample_rate_hz_) * static_cast<std::uint32_t>(block_align);
 

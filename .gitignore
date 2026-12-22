@@ -34,7 +34,7 @@ android/local.properties
 android/**/build/
 android/captures/
 android/.idea/
-android/.cxx/
+android/**/.cxx/
 *.iml
 *.hprof
 *.apk
