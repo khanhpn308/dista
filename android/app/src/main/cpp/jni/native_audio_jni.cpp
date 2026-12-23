@@ -74,7 +74,8 @@ Java_com_dista_logger_platform_audio_NativeAudioLogger_nativeStart(
     return JNI_FALSE;
   }
   if (sample_rate_hz <= 0 || !std::isfinite(amplitude) || amplitude <= 0.0 || amplitude > 1.0 ||
-      !std::isfinite(period_s) || period_s <= 0.0 || period_s > 10.0) {
+      !std::isfinite(period_s) || period_s <= 0.0 ||
+      period_s > dista::android_audio::kMaxPeriodSeconds) {
     ThrowIllegalArg(env, "Invalid sample rate, amplitude, or period");
     return JNI_FALSE;
   }

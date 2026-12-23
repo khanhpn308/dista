@@ -33,7 +33,7 @@ def build_golden_payload() -> dict[str, Any]:
         chirp_duration_s=0.005,
         inter_chirp_gap_s=0.025,
         amplitude=0.8,
-        window_type="tukey",
+        window_type="hann",
         tukey_alpha=0.25,
     )
     # Use a compact 10 ms sweep in golden vector to keep Git JSON small while covering exact math.

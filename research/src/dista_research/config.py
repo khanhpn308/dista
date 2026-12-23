@@ -19,7 +19,8 @@ class ChirpConfig:
     # 25 ms gap prevents Up-chirp wall echoes (up to ~4.3 m) from colliding with Down-chirp DP.
     inter_chirp_gap_s: float = 0.025
     amplitude: float = 0.8
-    window_type: WindowType = "tukey"
+    # Hann window suppresses matched-filter autocorrelation sidelobes below -31 dB (Proposal §1.2).
+    window_type: WindowType = "hann"
     tukey_alpha: float = 0.25
 
     def __post_init__(self) -> None:

@@ -22,7 +22,6 @@ constexpr std::size_t kTxRingItems = 1024U;
 constexpr std::size_t kMaxCallbackFrames = 4096U;  // Preallocated scratch upper bound
 constexpr std::size_t kIoChunkSamples = 4096U;
 constexpr int kMaxStartupDrainIterations = 32;
-constexpr double kMaxPeriodSeconds = 10.0;
 constexpr std::int64_t kNsPerSec = 1000000000LL;
 
 // RAII owner for duplicated POSIX file descriptors on control/error paths.
@@ -104,6 +103,14 @@ std::int64_t OboeSonarLogger::NowBoottimeNs() noexcept {
   return static_cast<std::int64_t>(ts.tv_sec) * kNsPerSec + static_cast<std::int64_t>(ts.tv_nsec);
 }
 
+std::int64_t OboeSonarLogger::NowMonotonicNs() noexcept {
+  struct timespec ts{};
+  if (::clock_gettime(CLOCK_MONOTONIC, &ts) != 0) {
+    return 0;
+  }
+  return static_cast<std::int64_t>(ts.tv_sec) * kNsPerSec + static_cast<std::int64_t>(ts.tv_nsec);
+}
+
 bool OboeSonarLogger::WriteAllFd(int fd, const char* data, std::size_t len) noexcept {
   if (fd < 0 || data == nullptr) {
     return false;
@@ -146,7 +153,7 @@ bool OboeSonarLogger::Start(const LoggerConfig& config) {
   ScopedFd anchors_fd(config.anchors_fd);
   ScopedFd tx_meta_fd(config.tx_meta_fd);
 
-  if (running_.load(std::memory_order_acquire)) {
+  if (running_.load(std::memory_order_acquire) || io_thread_.joinable()) {
     return false;
   }
 
@@ -462,15 +469,21 @@ void OboeSonarLogger::SampleHardwareAnchor(std::int32_t& last_xruns_in,
   }
   AudioAnchor anchor{};
   anchor.frame_idx = captured;
-  anchor.boottime_ns = NowBoottimeNs();
+  const std::int64_t now_boot = NowBoottimeNs();
+  const std::int64_t now_mono = NowMonotonicNs();
+  anchor.boottime_ns = now_boot;
   anchor.ts_source = "clock_gettime_fallback";
   if (input_stream_) {
     const auto ts = input_stream_->getTimestamp(CLOCK_BOOTTIME);
     if (ts) {
-      // Pair hardware timestamp strictly with its matching hardware frame position.
-      anchor.frame_idx = ts.value().position;
-      anchor.boottime_ns = ts.value().timestamp;
-      anchor.ts_source = "hw_ts";
+      const auto norm =
+          dista::rt::NormalizeHwTimestampToBoottime(ts.value().timestamp, now_boot, now_mono);
+      if (norm.used_hw_ts) {
+        // Pair hardware timestamp strictly with its matching hardware frame position.
+        anchor.frame_idx = ts.value().position;
+      }
+      anchor.boottime_ns = norm.boottime_ns;
+      anchor.ts_source = norm.ts_source;
     }
     const auto xr = input_stream_->getXRunCount();
     if (xr) {
@@ -530,7 +543,7 @@ void OboeSonarLogger::RunIoLoop(int anchors_fd, int tx_meta_fd) noexcept {
                           static_cast<long long>(a.boottime_ns), static_cast<int>(a.xruns_in),
                           static_cast<int>(a.xruns_out), static_cast<unsigned>(a.clipped),
                           static_cast<unsigned long long>(a.dropped_samples), a.ts_source);
-        if (len > 0) {
+        if (len > 0 && static_cast<std::size_t>(len) < line_buf.size()) {
           static_cast<void>(
               WriteAllFd(anchors_guard.Get(), line_buf.data(), static_cast<std::size_t>(len)));
         }
@@ -545,7 +558,7 @@ void OboeSonarLogger::RunIoLoop(int anchors_fd, int tx_meta_fd) noexcept {
             line_buf.data(), line_buf.size(), "%llu,%lld,%lld,%d\n",
             static_cast<unsigned long long>(e.chirp_id), static_cast<long long>(e.start_frame_idx),
             static_cast<long long>(e.boottime_ns), static_cast<int>(e.mode));
-        if (len > 0) {
+        if (len > 0 && static_cast<std::size_t>(len) < line_buf.size()) {
           static_cast<void>(
               WriteAllFd(tx_guard.Get(), line_buf.data(), static_cast<std::size_t>(len)));
         }

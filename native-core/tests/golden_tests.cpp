@@ -79,7 +79,7 @@ TEST(GoldenEquivalenceTest, MatchesPythonModuleDChirpAndSweepVectors) {
   chirp_cfg.chirp_duration_s = 0.005;
   chirp_cfg.inter_chirp_gap_s = 0.025;
   chirp_cfg.amplitude = 0.8;
-  chirp_cfg.window_type = dista::dsp::WindowType::kTukey;
+  chirp_cfg.window_type = dista::dsp::WindowType::kHann;
   chirp_cfg.tukey_alpha = 0.25;
 
   dista::dsp::ProfilingConfig prof_cfg;

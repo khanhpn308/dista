@@ -160,34 +160,17 @@ def _detect_dp_and_wall(
     return dp, wall
 
 
-def verify_up_down_recording(
-    rx_signal: NDArray[np.float64],
+def _build_verification_result(
     chirp_cfg: ChirpConfig,
     verify_cfg: SonarVerifyConfig,
+    c_mps: float,
+    is_unclipped: bool,
+    max_amp: float,
+    dp_up: PeakEstimate,
+    dp_down: PeakEstimate,
+    wall_up: PeakEstimate | None,
+    wall_down: PeakEstimate | None,
 ) -> SonarVerificationResult:
-    """Run band-pass, clipping check, matched filter, and DP/wall detection on a single capture."""
-    max_amp = float(np.max(np.abs(rx_signal))) if rx_signal.size > 0 else 0.0
-    is_unclipped = max_amp < verify_cfg.clip_threshold_ratio * verify_cfg.full_scale_amplitude
-    c_mps = speed_of_sound_mps(verify_cfg.temperature_c)
-
-    filtered = bandpass_filter(
-        rx_signal,
-        chirp_cfg.sample_rate_hz,
-        chirp_cfg.f0_hz,
-        chirp_cfg.f1_hz,
-        order=verify_cfg.bandpass_order,
-    )
-    up_ref = generate_up_chirp(chirp_cfg).astype(np.float64)
-    down_ref = generate_down_chirp(chirp_cfg).astype(np.float64)
-
-    mf_up = correlate(filtered, up_ref, mode="valid", method="fft")
-    mf_down = correlate(filtered, down_ref, mode="valid", method="fft")
-    env_up = np.abs(hilbert(mf_up))
-    env_down = np.abs(hilbert(mf_down))
-
-    dp_up, wall_up = _detect_dp_and_wall(env_up, chirp_cfg, verify_cfg, c_mps)
-    dp_down, wall_down = _detect_dp_and_wall(env_down, chirp_cfg, verify_cfg, c_mps)
-
     if wall_up is None or wall_down is None:
         return SonarVerificationResult(
             sample_rate_hz=chirp_cfg.sample_rate_hz,
@@ -216,7 +199,11 @@ def verify_up_down_recording(
     vr_mps = (
         (lag_down_s - lag_up_s) * chirp_cfg.sweep_rate_hz_per_s * c_mps / (4.0 * chirp_cfg.fc_hz)
     )
-    accepted = bool(is_unclipped and (wall_up.psr >= verify_cfg.min_wall_psr))
+    accepted = bool(
+        is_unclipped
+        and (wall_up.psr >= verify_cfg.min_wall_psr)
+        and (wall_down.psr >= verify_cfg.min_wall_psr)
+    )
 
     return SonarVerificationResult(
         sample_rate_hz=chirp_cfg.sample_rate_hz,
@@ -234,6 +221,124 @@ def verify_up_down_recording(
     )
 
 
+def verify_up_down_recording(
+    rx_signal: NDArray[np.float64],
+    chirp_cfg: ChirpConfig,
+    verify_cfg: SonarVerifyConfig,
+) -> SonarVerificationResult:
+    """Run band-pass, clipping check, matched filter, and DP/wall detection on a single capture."""
+    max_amp = float(np.max(np.abs(rx_signal))) if rx_signal.size > 0 else 0.0
+    is_unclipped = max_amp < verify_cfg.clip_threshold_ratio * verify_cfg.full_scale_amplitude
+    c_mps = speed_of_sound_mps(verify_cfg.temperature_c)
+
+    filtered = bandpass_filter(
+        rx_signal,
+        chirp_cfg.sample_rate_hz,
+        chirp_cfg.f0_hz,
+        chirp_cfg.f1_hz,
+        order=verify_cfg.bandpass_order,
+    )
+    up_ref = generate_up_chirp(chirp_cfg).astype(np.float64)
+    down_ref = generate_down_chirp(chirp_cfg).astype(np.float64)
+
+    mf_up = correlate(filtered, up_ref, mode="valid", method="fft")
+    mf_down = correlate(filtered, down_ref, mode="valid", method="fft")
+    env_up = np.abs(hilbert(mf_up))
+    env_down = np.abs(hilbert(mf_down))
+
+    dp_up, wall_up = _detect_dp_and_wall(env_up, chirp_cfg, verify_cfg, c_mps)
+    dp_down, wall_down = _detect_dp_and_wall(env_down, chirp_cfg, verify_cfg, c_mps)
+
+    return _build_verification_result(
+        chirp_cfg, verify_cfg, c_mps, is_unclipped, max_amp, dp_up, dp_down, wall_up, wall_down
+    )
+
+
+def _median_stack_envelope(
+    envelope: NDArray[np.float64],
+    period_samples: int,
+    pre_samples: int,
+    post_samples: int,
+    max_phase_jitter_samples: int = 10,
+) -> NDArray[np.float64] | None:
+    num_periods = envelope.size // period_samples
+    if num_periods < 2:
+        return None
+    edge_skip = 1 if num_periods >= 6 else 0
+    k_lo, k_hi = edge_skip, num_periods - edge_skip
+    dp_offsets = np.array(
+        [
+            int(np.argmax(envelope[k * period_samples : (k + 1) * period_samples]))
+            for k in range(k_lo, k_hi)
+        ],
+        dtype=np.int64,
+    )
+    med_offset = int(np.median(dp_offsets))
+    slices: list[NDArray[np.float64]] = []
+    for idx, k in enumerate(range(k_lo, k_hi)):
+        dp_local = int(dp_offsets[idx])
+        if abs(dp_local - med_offset) > max_phase_jitter_samples:
+            continue
+        dp_global = k * period_samples + dp_local
+        if dp_global - pre_samples >= 0 and dp_global + post_samples <= envelope.size:
+            slices.append(envelope[dp_global - pre_samples : dp_global + post_samples])
+    if not slices:
+        return None
+    return np.asarray(np.median(np.vstack(slices), axis=0), dtype=np.float64)
+
+
+def verify_multi_period_recording(
+    rx_signal: NDArray[np.float64],
+    chirp_cfg: ChirpConfig,
+    verify_cfg: SonarVerifyConfig,
+    period_s: float | None = None,
+) -> SonarVerificationResult:
+    """Median-stack M consecutive Up-Down chirp periods (Proposal §1.2) before peak detection."""
+    sr = chirp_cfg.sample_rate_hz
+    eff_period_s = verify_cfg.expected_period_s if period_s is None else period_s
+    period_samples = round(eff_period_s * sr)
+    if period_samples <= 0 or rx_signal.size < 2 * period_samples:
+        return verify_up_down_recording(rx_signal, chirp_cfg, verify_cfg)
+
+    max_amp = float(np.max(np.abs(rx_signal))) if rx_signal.size > 0 else 0.0
+    is_unclipped = max_amp < verify_cfg.clip_threshold_ratio * verify_cfg.full_scale_amplitude
+    c_mps = speed_of_sound_mps(verify_cfg.temperature_c)
+
+    filtered = bandpass_filter(
+        rx_signal, sr, chirp_cfg.f0_hz, chirp_cfg.f1_hz, order=verify_cfg.bandpass_order
+    )
+    up_ref = generate_up_chirp(chirp_cfg).astype(np.float64)
+    down_ref = generate_down_chirp(chirp_cfg).astype(np.float64)
+    env_up = np.abs(hilbert(correlate(filtered, up_ref, mode="valid", method="fft")))
+    env_down = np.abs(hilbert(correlate(filtered, down_ref, mode="valid", method="fft")))
+
+    pre_samples = min(100, period_samples // 4)
+    inter_pair_samples = round((chirp_cfg.chirp_duration_s + chirp_cfg.inter_chirp_gap_s) * sr)
+    max_search_samples = int(
+        np.ceil(
+            (2.0 * verify_cfg.max_wall_distance_m / c_mps) * sr
+            + verify_cfg.sidelobe_guard_samples
+            + verify_cfg.sidelobe_ref_samples
+        )
+    )
+    post_samples = min(max_search_samples, max(inter_pair_samples - 10, period_samples // 2))
+
+    stacked_up = _median_stack_envelope(env_up, period_samples, pre_samples, post_samples)
+    stacked_down = _median_stack_envelope(env_down, period_samples, pre_samples, post_samples)
+    if stacked_up is None or stacked_down is None:
+        return verify_up_down_recording(rx_signal, chirp_cfg, verify_cfg)
+
+    dp_up, wall_up = _detect_dp_and_wall(
+        stacked_up, chirp_cfg, verify_cfg, c_mps, dp_hint_idx=pre_samples
+    )
+    dp_down, wall_down = _detect_dp_and_wall(
+        stacked_down, chirp_cfg, verify_cfg, c_mps, dp_hint_idx=pre_samples
+    )
+    return _build_verification_result(
+        chirp_cfg, verify_cfg, c_mps, is_unclipped, max_amp, dp_up, dp_down, wall_up, wall_down
+    )
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(
         description="Verify Module D 48 kHz WAV via cross-correlation."
@@ -243,6 +348,10 @@ def main() -> int:
     parser.add_argument("--bandwidth-hz", type=float, default=4_000.0)
     parser.add_argument("--duration-ms", type=float, default=5.0)
     parser.add_argument("--gap-ms", type=float, default=25.0)
+    parser.add_argument("--period-ms", type=float, default=60.0)
+    parser.add_argument("--dp-excl-ms", type=float, default=0.9)
+    parser.add_argument("--window", choices=["hann", "tukey"], default="hann")
+    parser.add_argument("--single-period", action="store_true")
     parser.add_argument("--temp-c", type=float, default=25.0)
     parser.add_argument("--baseline-m", type=float, default=0.14)
     parser.add_argument("--out-json", type=Path, default=None)
@@ -255,12 +364,19 @@ def main() -> int:
         bandwidth_hz=args.bandwidth_hz,
         chirp_duration_s=args.duration_ms * 1e-3,
         inter_chirp_gap_s=args.gap_ms * 1e-3,
+        window_type=args.window,
     )
     verify_cfg = SonarVerifyConfig(
         temperature_c=args.temp_c,
         speaker_mic_baseline_m=args.baseline_m,
+        direct_path_exclusion_s=args.dp_excl_ms * 1e-3,
+        expected_period_s=args.period_ms * 1e-3,
     )
-    result = verify_up_down_recording(samples, chirp_cfg, verify_cfg)
+    period_samples = round(verify_cfg.expected_period_s * sr)
+    if args.single_period or samples.size < 3 * period_samples:
+        result = verify_up_down_recording(samples, chirp_cfg, verify_cfg)
+    else:
+        result = verify_multi_period_recording(samples, chirp_cfg, verify_cfg)
     payload = json.dumps(result.to_dict(), indent=2)
     print(payload)
     if args.out_json is not None:

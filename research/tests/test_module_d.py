@@ -12,7 +12,11 @@ from dista_research.chirp import (
     speed_of_sound_mps,
 )
 from dista_research.config import ChirpConfig, SonarVerifyConfig
-from dista_research.sonar_verify import parabolic_peak_interp, verify_up_down_recording
+from dista_research.sonar_verify import (
+    parabolic_peak_interp,
+    verify_multi_period_recording,
+    verify_up_down_recording,
+)
 
 
 def _fractional_delay(signal: np.ndarray, delay_samples: float) -> np.ndarray:
@@ -131,3 +135,37 @@ def test_doppler_first_order_cancellation() -> None:
     assert result.estimated_radial_vel_mps is not None
     assert abs(result.estimated_distance_m - true_dist_m) < 0.015
     assert abs(result.estimated_radial_vel_mps - vr_mps) < 0.08
+
+
+@pytest.mark.parametrize("true_distance_m", [0.5, 1.0, 2.0, 3.0])
+def test_multi_period_median_stacking_rejects_outlier_and_recovers_wall(
+    true_distance_m: float,
+) -> None:
+    """Verify multi-period median stacking (Proposal §1.2) recovers wall even with impulse burst."""
+    rng = np.random.default_rng(2026)
+    chirp_cfg = ChirpConfig()
+    verify_cfg = SonarVerifyConfig(temperature_c=25.0, speaker_mic_baseline_m=0.14)
+    c_mps = speed_of_sound_mps(verify_cfg.temperature_c)
+    period_n = round(verify_cfg.expected_period_s * chirp_cfg.sample_rate_hz)
+
+    pair = generate_up_down_pair(chirp_cfg).astype(np.float64)
+    unit = np.zeros(period_n, dtype=np.float64)
+    unit[: pair.size] = pair
+    num_periods = 12
+    tx_stream = np.tile(unit, num_periods)
+
+    dp_samples = 0.004 * chirp_cfg.sample_rate_hz
+    wall_extra_s = (2.0 * true_distance_m - verify_cfg.speaker_mic_baseline_m) / c_mps
+    wall_samples = (0.004 + wall_extra_s) * chirp_cfg.sample_rate_hz
+
+    rx_dp = _fractional_delay(tx_stream, dp_samples)[: tx_stream.size] * 0.40
+    rx_wall = _fractional_delay(tx_stream, wall_samples)[: tx_stream.size] * 0.06
+    rx = rx_dp + rx_wall + rng.normal(0.0, 0.004, size=tx_stream.size)
+    # Inject a strong transient disturbance in one period; median stacking must ignore it.
+    rx[5 * period_n : 6 * period_n] += rng.normal(0.0, 0.15, size=period_n)
+
+    result = verify_multi_period_recording(rx, chirp_cfg, verify_cfg)
+    assert result.accepted is True
+    assert result.is_unclipped is True
+    assert result.estimated_distance_m is not None
+    assert abs(result.estimated_distance_m - true_distance_m) < 0.01

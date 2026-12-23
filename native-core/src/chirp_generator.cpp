@@ -9,6 +9,7 @@ namespace dista::dsp {
 namespace {
 
 constexpr double kPi = 3.14159265358979323846;
+constexpr double kMaxDurationSeconds = 10.0;
 
 std::vector<double> MakeHannWindow(int num_samples) {
   std::vector<double> w(static_cast<std::size_t>(num_samples), 1.0);
@@ -79,10 +80,13 @@ int ChirpConfig::GapSamples() const {
 
 bool ChirpConfig::IsValid() const {
   const double nyquist = 0.5 * static_cast<double>(sample_rate_hz);
-  return sample_rate_hz > 0 && f0_hz > 0.0 && bandwidth_hz > 0.0 &&
-         (f0_hz + bandwidth_hz) < nyquist && chirp_duration_s > 0.0 && inter_chirp_gap_s >= 0.0 &&
-         amplitude > 0.0 && amplitude <= 1.0 && tukey_alpha >= 0.0 && tukey_alpha <= 1.0 &&
-         NumSamples() > 0;
+  return sample_rate_hz > 0 && std::isfinite(f0_hz) && std::isfinite(bandwidth_hz) &&
+         std::isfinite(chirp_duration_s) && std::isfinite(inter_chirp_gap_s) &&
+         std::isfinite(amplitude) && std::isfinite(tukey_alpha) && f0_hz > 0.0 &&
+         bandwidth_hz > 0.0 && (f0_hz + bandwidth_hz) < nyquist && chirp_duration_s > 0.0 &&
+         chirp_duration_s <= kMaxDurationSeconds && inter_chirp_gap_s >= 0.0 &&
+         inter_chirp_gap_s <= kMaxDurationSeconds && amplitude > 0.0 && amplitude <= 1.0 &&
+         tukey_alpha >= 0.0 && tukey_alpha <= 1.0 && NumSamples() > 0;
 }
 
 int ProfilingConfig::NumSamples() const {
@@ -91,9 +95,12 @@ int ProfilingConfig::NumSamples() const {
 
 bool ProfilingConfig::IsValid() const {
   const double nyquist = 0.5 * static_cast<double>(sample_rate_hz);
-  return sample_rate_hz > 0 && f_start_hz > 0.0 && f_end_hz > f_start_hz && f_end_hz < nyquist &&
-         sweep_duration_s > 0.0 && amplitude > 0.0 && amplitude <= 1.0 && tukey_alpha >= 0.0 &&
-         tukey_alpha <= 1.0 && NumSamples() > 0;
+  return sample_rate_hz > 0 && std::isfinite(f_start_hz) && std::isfinite(f_end_hz) &&
+         std::isfinite(sweep_duration_s) && std::isfinite(amplitude) &&
+         std::isfinite(tukey_alpha) && f_start_hz > 0.0 && f_end_hz > f_start_hz &&
+         f_end_hz < nyquist && sweep_duration_s > 0.0 && sweep_duration_s <= kMaxDurationSeconds &&
+         amplitude > 0.0 && amplitude <= 1.0 && tukey_alpha >= 0.0 && tukey_alpha <= 1.0 &&
+         NumSamples() > 0;
 }
 
 std::vector<float> GenerateUpChirp(const ChirpConfig& cfg) {

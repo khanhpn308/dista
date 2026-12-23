@@ -14,9 +14,12 @@
 #include "dista/dsp/chirp_generator.hpp"
 #include "dista/dsp/clipping_detector.hpp"
 #include "dista/io/wav_writer.hpp"
+#include "dista/rt/clock_normalize.hpp"
 #include "dista/rt/spsc_ring_buffer.hpp"
 
 namespace dista::android_audio {
+
+inline constexpr double kMaxPeriodSeconds = 10.0;
 
 enum class LoggerMode : std::int32_t {
   kSonarUpDown = 0,
@@ -109,6 +112,7 @@ class OboeSonarLogger final : public oboe::AudioStreamDataCallback,
                             std::int64_t anchor_interval_frames) noexcept;
   void CloseStreamsLocked() noexcept;
   static std::int64_t NowBoottimeNs() noexcept;
+  static std::int64_t NowMonotonicNs() noexcept;
   static bool WriteAllFd(int fd, const char* data, std::size_t len) noexcept;
 
   mutable std::mutex control_mutex_;  // @dista-non-rt

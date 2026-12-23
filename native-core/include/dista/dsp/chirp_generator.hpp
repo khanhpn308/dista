@@ -18,7 +18,8 @@ struct ChirpConfig {
   // 25 ms gap prevents Up-chirp wall echoes (up to ~4.3 m) from colliding with Down-chirp DP.
   double inter_chirp_gap_s = 0.025;
   double amplitude = 0.8;
-  WindowType window_type = WindowType::kTukey;
+  // Hann window suppresses matched-filter autocorrelation sidelobes below -31 dB (Proposal §1.2).
+  WindowType window_type = WindowType::kHann;
   double tukey_alpha = 0.25;
 
   [[nodiscard]] int NumSamples() const;

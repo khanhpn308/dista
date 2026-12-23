@@ -120,18 +120,30 @@ class SessionCoordinator(
         val sessionId = buildSessionId(audioConfig.mode)
         val rootDir = context.getExternalFilesDir("sessions") ?: File(context.filesDir, "sessions")
         val sessionDir = File(rootDir, sessionId)
-        val metadata = buildSessionMetadata(sessionId, audioConfig)
-        return when {
-            !sessionDir.mkdirs() -> {
-                lastError = "Unable to create session directory"
-                null
-            }
-            !writeMetadata(File(sessionDir, "session_meta.json"), metadata.toJson()) -> null
-            else -> sessionDir
+        if (!sessionDir.mkdirs()) {
+            lastError = "Unable to create session directory"
+            return null
         }
+        return sessionDir
     }
 
     private fun launchSensors(
+        sessionDir: File,
+        audioConfig: AudioCaptureConfig,
+    ): Boolean {
+        val started = startSensorStreams(sessionDir, audioConfig)
+        if (!started) {
+            return false
+        }
+        val metadata = buildSessionMetadata(sessionDir.name, audioConfig, audioLogger.getStatusJson())
+        if (!writeMetadata(File(sessionDir, "session_meta.json"), metadata.toJson())) {
+            stopAllSensorsLocked()
+            return false
+        }
+        return true
+    }
+
+    private fun startSensorStreams(
         sessionDir: File,
         audioConfig: AudioCaptureConfig,
     ): Boolean {
@@ -141,20 +153,18 @@ class SessionCoordinator(
                 anchorsFile = File(sessionDir, "audio_anchors.csv"),
                 txMetaFile = File(sessionDir, "audio_tx_meta.csv"),
             )
+        var error: String? = null
         if (!audioLogger.start(audioConfig, audioFiles)) {
-            lastError = "Failed to start Oboe full-duplex audio stream"
-            return false
-        }
-        if (!imuLogger.start(File(sessionDir, "imu.csv"))) {
+            error = "Failed to start Oboe full-duplex audio stream"
+        } else if (!imuLogger.start(File(sessionDir, "imu.csv"))) {
             audioLogger.stop()
-            lastError = imuLogger.getLastError() ?: "Failed to start IMU logger"
-            return false
+            error = imuLogger.getLastError() ?: "Failed to start IMU logger"
+        } else if (!cameraLogger.start(File(sessionDir, "camera_luma.bin"), File(sessionDir, "camera_frames.csv"))) {
+            stopAllSensorsLocked()
+            error = cameraLogger.getLastError() ?: "Failed to start Camera2 logger"
         }
-        if (!cameraLogger.start(File(sessionDir, "camera_luma.bin"), File(sessionDir, "camera_frames.csv"))) {
-            cameraLogger.stop()
-            imuLogger.stop()
-            audioLogger.stop()
-            lastError = cameraLogger.getLastError() ?: "Failed to start Camera2 logger"
+        if (error != null) {
+            lastError = error
             return false
         }
         return true
@@ -170,6 +180,7 @@ class SessionCoordinator(
     private fun buildSessionMetadata(
         sessionId: String,
         audioConfig: AudioCaptureConfig,
+        audioNegotiatedJson: String,
     ): SessionMetadata {
         val clockAnchor = ClockSyncAnchor.measureMedianAnchor()
         return SessionMetadata(
@@ -183,6 +194,7 @@ class SessionCoordinator(
             clockOffsetBoottimeMinusMonotonicNs = clockAnchor.offsetBoottimeMinusMonotonicNs,
             audioConfig = audioConfig,
             cameraMetadata = cameraLogger.queryBackCameraMetadata(),
+            audioNegotiatedJson = audioNegotiatedJson,
         )
     }
 

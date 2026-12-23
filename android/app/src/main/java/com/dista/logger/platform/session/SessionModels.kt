@@ -56,9 +56,13 @@ data class AudioCaptureConfig(
             sweepDurationS.isFinite() &&
             periodS.isFinite() &&
             chirpDurationS > 0.0 &&
+            chirpDurationS <= MAX_DURATION_S &&
             interChirpGapS >= 0.0 &&
+            interChirpGapS <= MAX_DURATION_S &&
             sweepDurationS > 0.0 &&
-            periodS > 0.0
+            sweepDurationS <= MAX_DURATION_S &&
+            periodS > 0.0 &&
+            periodS <= MAX_PERIOD_S
 
     companion object {
         const val DEFAULT_SAMPLE_RATE_HZ = 48_000
@@ -71,6 +75,8 @@ data class AudioCaptureConfig(
         const val DEFAULT_SWEEP_DURATION_S = 0.100
         const val DEFAULT_PERIOD_S = 0.060
         const val DEFAULT_AMPLITUDE = 0.8
+        const val MAX_DURATION_S = 10.0
+        const val MAX_PERIOD_S = 10.0
         private const val NYQUIST_FACTOR = 0.5
     }
 }
@@ -95,6 +101,7 @@ data class SessionMetadata(
     val clockOffsetBoottimeMinusMonotonicNs: Long,
     val audioConfig: AudioCaptureConfig,
     val cameraMetadata: CameraMetadataSnapshot?,
+    val audioNegotiatedJson: String? = null,
 ) {
     fun toJson(): String {
         val camJson =
@@ -105,6 +112,8 @@ data class SessionMetadata(
                     """"height_px":${cam.heightPx},"timestamp_source":"${escapeJson(cam.timestampSource)}",""" +
                     """"lens_intrinsic_calibration":[$intr],"lens_distortion":[$dist]}"""
             } ?: "null"
+        val negotiatedJson =
+            audioNegotiatedJson?.trim()?.takeIf { it.startsWith("{") && it.endsWith("}") } ?: "null"
         return """{
   "schema_version": 1,
   "session_id": "${escapeJson(sessionId)}",
@@ -129,6 +138,7 @@ data class SessionMetadata(
     "input_device_id": ${audioConfig.inputDeviceId},
     "output_device_id": ${audioConfig.outputDeviceId}
   },
+  "audio_negotiated": $negotiatedJson,
   "camera": $camJson
 }
 """

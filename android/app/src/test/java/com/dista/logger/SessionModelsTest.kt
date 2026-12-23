@@ -34,16 +34,20 @@ class SessionModelsTest {
     }
 
     @Test
-    fun rejectsNonFiniteValuesInAudioConfig() {
+    fun rejectsNonFiniteAndExcessiveDurationValuesInAudioConfig() {
         val cfg =
             AudioCaptureConfig(
                 f0Hz = Double.NaN,
-                sweepDurationS = Double.NaN,
                 amplitude = Double.NaN,
                 periodS = Double.POSITIVE_INFINITY,
             )
-        val errors = cfg.validate()
-        assertEquals(3, errors.size)
+        assertEquals(3, cfg.validate().size)
+
+        val badSweep = AudioCaptureConfig(sweepDurationS = Double.NaN)
+        assertEquals(1, badSweep.validate().size)
+
+        val excessivePeriod = AudioCaptureConfig(periodS = AudioCaptureConfig.MAX_PERIOD_S + 1.0)
+        assertEquals(1, excessivePeriod.validate().size)
     }
 
     @Test
@@ -83,11 +87,13 @@ class SessionModelsTest {
                         intrinsics = listOf(500f, 500f, 320f, 240f, 0f),
                         distortion = listOf(0f, 0f, 0f, 0f, 0f),
                     ),
+                audioNegotiatedJson = """{"input_device_id":21,"output_device_id":3}""",
             )
         val json = meta.toJson()
         assertTrue(json.contains(""""schema_version": 1"""))
         assertTrue(json.contains(""""mode": "profiling_sweep""""))
         assertTrue(json.contains(""""clock_offset_boottime_minus_monotonic_ns": 100"""))
+        assertTrue(json.contains(""""audio_negotiated": {"input_device_id":21,"output_device_id":3}"""))
         assertTrue(json.contains(""""timestamp_source":"REALTIME""""))
         assertTrue(json.contains("""Pixel \"Test\"\u0007"""))
     }

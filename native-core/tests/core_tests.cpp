@@ -15,6 +15,7 @@
 #include "dista/dsp/chirp_generator.hpp"
 #include "dista/dsp/clipping_detector.hpp"
 #include "dista/io/wav_writer.hpp"
+#include "dista/rt/clock_normalize.hpp"
 #include "dista/rt/spsc_ring_buffer.hpp"
 
 namespace {
@@ -26,6 +27,52 @@ TEST(ChirpGeneratorTest, RejectsInvalidConfig) {
   EXPECT_FALSE(bad.IsValid());
   EXPECT_TRUE(dista::dsp::GenerateUpChirp(bad).empty());
   EXPECT_TRUE(dista::dsp::GenerateUpDownPair(bad).empty());
+
+  dista::dsp::ChirpConfig non_finite;
+  non_finite.chirp_duration_s = std::numeric_limits<double>::quiet_NaN();
+  EXPECT_FALSE(non_finite.IsValid());
+
+  dista::dsp::ChirpConfig too_long;
+  too_long.chirp_duration_s = 12.0;
+  EXPECT_FALSE(too_long.IsValid());
+
+  dista::dsp::ProfilingConfig bad_prof;
+  bad_prof.sweep_duration_s = std::numeric_limits<double>::infinity();
+  EXPECT_FALSE(bad_prof.IsValid());
+}
+
+TEST(ClockNormalizeTest, DetectsAndConvertsMonotonicHalTimestampToBoottime) {
+  constexpr std::int64_t kOffsetNs = 223427021629247LL;
+  constexpr std::int64_t kNowMonoNs = 643959540300000LL;
+  constexpr std::int64_t kNowBootNs = kNowMonoNs + kOffsetNs;
+
+  // Genuine CLOCK_BOOTTIME hardware timestamp passes through unchanged.
+  const auto boot_res =
+      dista::rt::NormalizeHwTimestampToBoottime(kNowBootNs - 1000000LL, kNowBootNs, kNowMonoNs);
+  EXPECT_TRUE(boot_res.used_hw_ts);
+  EXPECT_EQ(boot_res.boottime_ns, kNowBootNs - 1000000LL);
+  EXPECT_STREQ(boot_res.ts_source, "hw_ts_boottime");
+
+  // Android 11 HAL returning CLOCK_MONOTONIC is converted into CLOCK_BOOTTIME.
+  const auto mono_res =
+      dista::rt::NormalizeHwTimestampToBoottime(kNowMonoNs - 500000LL, kNowBootNs, kNowMonoNs);
+  EXPECT_TRUE(mono_res.used_hw_ts);
+  EXPECT_EQ(mono_res.boottime_ns, kNowBootNs - 500000LL);
+  EXPECT_STREQ(mono_res.ts_source, "hw_ts_monotonic_converted");
+
+  // Fresh boot (no deep sleep gap) treats near-now timestamp as boottime directly.
+  const auto fresh_res =
+      dista::rt::NormalizeHwTimestampToBoottime(5000000000LL, 5000100000LL, 5000090000LL);
+  EXPECT_TRUE(fresh_res.used_hw_ts);
+  EXPECT_EQ(fresh_res.boottime_ns, 5000000000LL);
+  EXPECT_STREQ(fresh_res.ts_source, "hw_ts_boottime");
+
+  // Wildly out-of-range HAL timestamp falls back cleanly to clock_gettime(CLOCK_BOOTTIME).
+  const auto bogus_res =
+      dista::rt::NormalizeHwTimestampToBoottime(123456789LL, kNowBootNs, kNowMonoNs);
+  EXPECT_FALSE(bogus_res.used_hw_ts);
+  EXPECT_EQ(bogus_res.boottime_ns, kNowBootNs);
+  EXPECT_STREQ(bogus_res.ts_source, "clock_gettime_fallback");
 }
 
 TEST(ChirpGeneratorTest, UpDownPairMatchesConfiguredLengthAndBounds) {
