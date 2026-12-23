@@ -5,6 +5,8 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Literal
 
+import numpy as np
+
 WindowType = Literal["hann", "tukey"]
 
 
@@ -115,11 +117,17 @@ class SonarVerifyConfig:
     expected_period_s: float = 0.060
 
     def __post_init__(self) -> None:
-        if self.speaker_mic_baseline_m < 0.0:
-            raise ValueError("speaker_mic_baseline_m must be non-negative")
+        if not np.isfinite(self.temperature_c):
+            raise ValueError("temperature_c must be finite")
+        if not np.isfinite(self.speaker_mic_baseline_m) or self.speaker_mic_baseline_m < 0.0:
+            raise ValueError("speaker_mic_baseline_m must be finite and non-negative")
         if not (0.0 < self.clip_threshold_ratio <= 1.0):
             raise ValueError("clip_threshold_ratio must be in (0, 1]")
         if self.full_scale_amplitude <= 0.0:
             raise ValueError("full_scale_amplitude must be positive")
         if self.min_wall_distance_m <= 0.0 or self.max_wall_distance_m <= self.min_wall_distance_m:
             raise ValueError("require 0 < min_wall_distance_m < max_wall_distance_m")
+        if not np.isfinite(self.direct_path_exclusion_s) or self.direct_path_exclusion_s < 0.0:
+            raise ValueError("direct_path_exclusion_s must be finite and non-negative")
+        if not np.isfinite(self.expected_period_s) or self.expected_period_s <= 0.0:
+            raise ValueError("expected_period_s must be finite and positive")

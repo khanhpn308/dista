@@ -469,12 +469,14 @@ void OboeSonarLogger::SampleHardwareAnchor(std::int32_t& last_xruns_in,
   }
   AudioAnchor anchor{};
   anchor.frame_idx = captured;
-  const std::int64_t now_boot = NowBoottimeNs();
-  const std::int64_t now_mono = NowMonotonicNs();
-  anchor.boottime_ns = now_boot;
   anchor.ts_source = "clock_gettime_fallback";
   if (input_stream_) {
+    // Query hardware timestamp BEFORE reading wall clocks so a genuine capture timestamp
+    // cannot legitimately exceed now_monotonic_ns due to thread preemption.
     const auto ts = input_stream_->getTimestamp(CLOCK_BOOTTIME);
+    const std::int64_t now_boot = NowBoottimeNs();
+    const std::int64_t now_mono = NowMonotonicNs();
+    anchor.boottime_ns = now_boot;
     if (ts) {
       const auto norm =
           dista::rt::NormalizeHwTimestampToBoottime(ts.value().timestamp, now_boot, now_mono);
@@ -489,6 +491,8 @@ void OboeSonarLogger::SampleHardwareAnchor(std::int32_t& last_xruns_in,
     if (xr) {
       last_xruns_in = xr.value();
     }
+  } else {
+    anchor.boottime_ns = NowBoottimeNs();
   }
   if (output_stream_) {
     const auto xr = output_stream_->getXRunCount();

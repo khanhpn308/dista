@@ -67,6 +67,31 @@ TEST(ClockNormalizeTest, DetectsAndConvertsMonotonicHalTimestampToBoottime) {
   EXPECT_EQ(fresh_res.boottime_ns, 5000000000LL);
   EXPECT_STREQ(fresh_res.ts_source, "hw_ts_boottime");
 
+  // Lagged genuine CLOCK_BOOTTIME timestamp after brief 150 ms sleep MUST stay boottime (P2-01).
+  constexpr std::int64_t kShortMonoNs = 10000000000LL;
+  constexpr std::int64_t kShortBootNs = kShortMonoNs + 150000000LL;
+  const auto lagged_boot = dista::rt::NormalizeHwTimestampToBoottime(kShortBootNs - 80000000LL,
+                                                                     kShortBootNs, kShortMonoNs);
+  EXPECT_TRUE(lagged_boot.used_hw_ts);
+  EXPECT_EQ(lagged_boot.boottime_ns, kShortBootNs - 80000000LL);
+  EXPECT_STREQ(lagged_boot.ts_source, "hw_ts_boottime");
+
+  // Even with a 600 ms sleep gap, a genuine lagged boottime timestamp > 20 ms ahead of
+  // CLOCK_MONOTONIC must not be misclassified as monotonic.
+  constexpr std::int64_t kMedBootNs = kShortMonoNs + 600000000LL;
+  const auto lagged_med_boot =
+      dista::rt::NormalizeHwTimestampToBoottime(kMedBootNs - 350000000LL, kMedBootNs, kShortMonoNs);
+  EXPECT_TRUE(lagged_med_boot.used_hw_ts);
+  EXPECT_EQ(lagged_med_boot.boottime_ns, kMedBootNs - 350000000LL);
+  EXPECT_STREQ(lagged_med_boot.ts_source, "hw_ts_boottime");
+
+  // Overflow guard near INT64_MAX falls back cleanly instead of wrapping negative (P3-01).
+  constexpr std::int64_t kNearMax = std::numeric_limits<std::int64_t>::max() - 1000000LL;
+  const auto overflow_res = dista::rt::NormalizeHwTimestampToBoottime(
+      kNearMax - 500000000LL, kNearMax, kNearMax - 600000000LL);
+  EXPECT_TRUE(overflow_res.used_hw_ts);
+  EXPECT_GE(overflow_res.boottime_ns, 0);
+
   // Wildly out-of-range HAL timestamp falls back cleanly to clock_gettime(CLOCK_BOOTTIME).
   const auto bogus_res =
       dista::rt::NormalizeHwTimestampToBoottime(123456789LL, kNowBootNs, kNowMonoNs);

@@ -169,3 +169,72 @@ def test_multi_period_median_stacking_rejects_outlier_and_recovers_wall(
     assert result.is_unclipped is True
     assert result.estimated_distance_m is not None
     assert abs(result.estimated_distance_m - true_distance_m) < 0.01
+
+
+@pytest.mark.parametrize("num_periods", [12, 13])
+def test_multi_period_stacking_handles_period_boundary_wrap(num_periods: int) -> None:
+    """Regression test for P1-01: DP straddling 0 / period_samples - 1 must not drop periods."""
+    rng = np.random.default_rng(77)
+    chirp_cfg = ChirpConfig()
+    verify_cfg = SonarVerifyConfig(temperature_c=25.0, speaker_mic_baseline_m=0.14)
+    c_mps = speed_of_sound_mps(verify_cfg.temperature_c)
+    period_n = round(verify_cfg.expected_period_s * chirp_cfg.sample_rate_hz)
+
+    pair = generate_up_down_pair(chirp_cfg).astype(np.float64)
+    unit = np.zeros(period_n, dtype=np.float64)
+    unit[: pair.size] = pair
+    tx_stream = np.tile(unit, num_periods)
+
+    # Place DP at period_n - 0.3 so noise splits peaks across 2879 and 0.
+    dp_samples = float(period_n) - 0.3
+    true_distance_m = 1.50
+    wall_extra_s = (2.0 * true_distance_m - verify_cfg.speaker_mic_baseline_m) / c_mps
+    wall_samples = dp_samples + wall_extra_s * chirp_cfg.sample_rate_hz
+
+    rx_dp = _fractional_delay(tx_stream, dp_samples)[: tx_stream.size] * 0.40
+    rx_wall = _fractional_delay(tx_stream, wall_samples)[: tx_stream.size] * 0.05
+    rx = rx_dp + rx_wall + rng.normal(0.0, 0.003, size=tx_stream.size)
+    rx[5 * period_n : 6 * period_n] += rng.normal(0.0, 0.20, size=period_n)
+
+    result = verify_multi_period_recording(rx, chirp_cfg, verify_cfg)
+    assert result.accepted is True
+    assert result.estimated_distance_m is not None
+    assert abs(result.estimated_distance_m - true_distance_m) < 0.01
+
+
+@pytest.mark.parametrize(
+    ("true_distance_m", "gap_s", "period_s"),
+    [
+        (4.2, 0.025, 0.060),
+        (2.0, 0.025, 0.050),
+        (1.5, 0.015, 0.060),
+    ],
+)
+def test_multi_period_stacking_prevents_inter_chirp_crosstalk(
+    true_distance_m: float, gap_s: float, period_s: float
+) -> None:
+    """Regression test for P1-02: weak -28 dB wall echoes near chirp gaps remain clean."""
+    chirp_cfg = ChirpConfig(inter_chirp_gap_s=gap_s)
+    verify_cfg = SonarVerifyConfig(
+        temperature_c=25.0, speaker_mic_baseline_m=0.14, expected_period_s=period_s
+    )
+    c_mps = speed_of_sound_mps(verify_cfg.temperature_c)
+    period_n = round(period_s * chirp_cfg.sample_rate_hz)
+
+    pair = generate_up_down_pair(chirp_cfg).astype(np.float64)
+    unit = np.zeros(period_n, dtype=np.float64)
+    unit[: pair.size] = pair
+    tx_stream = np.tile(unit, 10)
+
+    dp_samples = 0.004 * chirp_cfg.sample_rate_hz
+    wall_extra_s = (2.0 * true_distance_m - verify_cfg.speaker_mic_baseline_m) / c_mps
+    wall_samples = dp_samples + wall_extra_s * chirp_cfg.sample_rate_hz
+
+    rx_dp = _fractional_delay(tx_stream, dp_samples)[: tx_stream.size] * 0.45
+    rx_wall = _fractional_delay(tx_stream, wall_samples)[: tx_stream.size] * 0.018  # -28 dB rel DP
+    rx = rx_dp + rx_wall
+
+    result = verify_multi_period_recording(rx, chirp_cfg, verify_cfg)
+    assert result.accepted is True
+    assert result.estimated_distance_m is not None
+    assert abs(result.estimated_distance_m - true_distance_m) < 0.015

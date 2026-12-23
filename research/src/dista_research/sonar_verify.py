@@ -254,6 +254,22 @@ def verify_up_down_recording(
     )
 
 
+def _circular_medoid(offsets: NDArray[np.int64], period_samples: int) -> int:
+    """Compute exact circular L1 median modulo period_samples (immune to 0/P wrap)."""
+    unique_vals = np.unique(offsets)
+    half = period_samples // 2
+    best_val = int(unique_vals[0])
+    best_cost = -1
+    for cand in unique_vals:
+        c = int(cand)
+        wrapped = ((offsets - c + half) % period_samples) - half
+        cost = int(np.sum(np.abs(wrapped)))
+        if best_cost < 0 or cost < best_cost:
+            best_cost = cost
+            best_val = c
+    return best_val
+
+
 def _median_stack_envelope(
     envelope: NDArray[np.float64],
     period_samples: int,
@@ -273,13 +289,26 @@ def _median_stack_envelope(
         ],
         dtype=np.int64,
     )
-    med_offset = int(np.median(dp_offsets))
+    anchor_mod = _circular_medoid(dp_offsets, period_samples)
+
+    # Center each period search window on the circular anchor so DP near 0/P never splits.
+    anchors = [
+        k * period_samples + anchor_mod
+        for k in range(num_periods + 1)
+        if (k * period_samples + anchor_mod - pre_samples >= 0)
+        and (k * period_samples + anchor_mod + post_samples <= envelope.size)
+    ]
+    if len(anchors) >= 6:
+        anchors = anchors[1:-1]
+
+    search_half = min(period_samples // 4, max(max_phase_jitter_samples * 4, 40))
     slices: list[NDArray[np.float64]] = []
-    for idx, k in enumerate(range(k_lo, k_hi)):
-        dp_local = int(dp_offsets[idx])
-        if abs(dp_local - med_offset) > max_phase_jitter_samples:
+    for anchor in anchors:
+        lo = max(0, anchor - search_half)
+        hi = min(envelope.size, anchor + search_half + 1)
+        dp_global = lo + int(np.argmax(envelope[lo:hi]))
+        if abs(dp_global - anchor) > max_phase_jitter_samples:
             continue
-        dp_global = k * period_samples + dp_local
         if dp_global - pre_samples >= 0 and dp_global + post_samples <= envelope.size:
             slices.append(envelope[dp_global - pre_samples : dp_global + post_samples])
     if not slices:
@@ -312,8 +341,11 @@ def verify_multi_period_recording(
     env_up = np.abs(hilbert(correlate(filtered, up_ref, mode="valid", method="fft")))
     env_down = np.abs(hilbert(correlate(filtered, down_ref, mode="valid", method="fft")))
 
-    pre_samples = min(100, period_samples // 4)
     inter_pair_samples = round((chirp_cfg.chirp_duration_s + chirp_cfg.inter_chirp_gap_s) * sr)
+    # Clamp each chirp's stacked slice to its own chirp-free gap so Up/Down DP cross-talk
+    # (support = num_samples) cannot leak into the search or PSR reference window.
+    up_chirp_free = inter_pair_samples - chirp_cfg.num_samples
+    down_chirp_free = period_samples - inter_pair_samples - chirp_cfg.num_samples
     max_search_samples = int(
         np.ceil(
             (2.0 * verify_cfg.max_wall_distance_m / c_mps) * sr
@@ -321,18 +353,21 @@ def verify_multi_period_recording(
             + verify_cfg.sidelobe_ref_samples
         )
     )
-    post_samples = min(max_search_samples, max(inter_pair_samples - 10, period_samples // 2))
+    post_up = min(max_search_samples, max(1, up_chirp_free))
+    post_down = min(max_search_samples, max(1, down_chirp_free))
+    pre_up = min(100, max(1, down_chirp_free // 4))
+    pre_down = min(100, max(1, up_chirp_free // 4))
 
-    stacked_up = _median_stack_envelope(env_up, period_samples, pre_samples, post_samples)
-    stacked_down = _median_stack_envelope(env_down, period_samples, pre_samples, post_samples)
+    stacked_up = _median_stack_envelope(env_up, period_samples, pre_up, post_up)
+    stacked_down = _median_stack_envelope(env_down, period_samples, pre_down, post_down)
     if stacked_up is None or stacked_down is None:
         return verify_up_down_recording(rx_signal, chirp_cfg, verify_cfg)
 
     dp_up, wall_up = _detect_dp_and_wall(
-        stacked_up, chirp_cfg, verify_cfg, c_mps, dp_hint_idx=pre_samples
+        stacked_up, chirp_cfg, verify_cfg, c_mps, dp_hint_idx=pre_up
     )
     dp_down, wall_down = _detect_dp_and_wall(
-        stacked_down, chirp_cfg, verify_cfg, c_mps, dp_hint_idx=pre_samples
+        stacked_down, chirp_cfg, verify_cfg, c_mps, dp_hint_idx=pre_down
     )
     return _build_verification_result(
         chirp_cfg, verify_cfg, c_mps, is_unclipped, max_amp, dp_up, dp_down, wall_up, wall_down

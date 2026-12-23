@@ -113,7 +113,7 @@ data class SessionMetadata(
                     """"lens_intrinsic_calibration":[$intr],"lens_distortion":[$dist]}"""
             } ?: "null"
         val negotiatedJson =
-            audioNegotiatedJson?.trim()?.takeIf { it.startsWith("{") && it.endsWith("}") } ?: "null"
+            audioNegotiatedJson?.trim()?.takeIf { JsonObjectValidator.isValidSingleJsonObject(it) } ?: "null"
         return """{
   "schema_version": 1,
   "session_id": "${escapeJson(sessionId)}",

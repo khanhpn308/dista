@@ -211,7 +211,7 @@ class SessionCoordinator(
             file.writeText(json)
             true
         } catch (ex: IOException) {
-            lastError = ex.message
+            lastError = ex.message ?: "Failed writing session metadata"
             Log.w(TAG, "Failed writing session metadata", ex)
             false
         }

@@ -97,4 +97,27 @@ class SessionModelsTest {
         assertTrue(json.contains(""""timestamp_source":"REALTIME""""))
         assertTrue(json.contains("""Pixel \"Test\"\u0007"""))
     }
+
+    @Test
+    fun rejectsMalformedOrInjectedAudioNegotiatedJson() {
+        val base =
+            SessionMetadata(
+                sessionId = "session_sec",
+                mode = LoggerMode.SONAR_UP_DOWN,
+                deviceModel = "TestDevice",
+                sdkInt = 30,
+                supportsUnprocessed = true,
+                boottimeAnchorNs = 100L,
+                monotonicAnchorNs = 90L,
+                clockOffsetBoottimeMinusMonotonicNs = 10L,
+                audioConfig = AudioCaptureConfig(),
+                cameraMetadata = null,
+            )
+        assertTrue(base.copy(audioNegotiatedJson = null).toJson().contains(""""audio_negotiated": null"""))
+        assertTrue(base.copy(audioNegotiatedJson = "{bad}").toJson().contains(""""audio_negotiated": null"""))
+        val injectedJson = base.copy(audioNegotiatedJson = """{},"injected":true,{}""").toJson()
+        assertTrue(injectedJson.contains(""""audio_negotiated": null"""))
+        val escapedJson = base.copy(audioNegotiatedJson = """{"running":true,"last_error":"ok\"\\"}""").toJson()
+        assertTrue(escapedJson.contains(""""audio_negotiated": {"running":true,"last_error":"ok\"\\"}"""))
+    }
 }
