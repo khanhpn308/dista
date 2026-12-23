@@ -103,12 +103,12 @@ Test device verified via Dista Logger APK:
 ## 6. Local-Only Files NOT Stored in Git (Transfer Separately If Needed)
 
 Per `.agents/rules/00-core-governance.md` and `.gitignore`, raw recordings and build outputs are excluded from Git:
-- **`data/recordings/` (~25.7 MB, 8 sessions listed in §4):** To move them to the new machine:
+- **`data/recordings/` (~25.7 MB, 8 sessions listed in §4 + `sessions_manifest.json`):** Already uploaded to a private **GitHub Draft Release** (`handoff-recordings-20261223`, asset `dista-recordings-20261223.tar.gz`, SHA-256 `17b181e2eaeaec81d8ec4dab2ccefa0f0f597ed630389bf57744b7be6ec73d9e`) so raw WAV files stay out of Git history and private to `khanhpn308`. Restore on the new machine inside repo root after `gh auth login`:
   ```bash
-  # On old machine:
-  tar -czf ~/dista-recordings-20261223.tar.gz data/recordings
-  # Copy tarball to new machine, then inside repo root:
-  tar -xzf ~/dista-recordings-20261223.tar.gz
+  gh release download handoff-recordings-20261223 --repo khanhpn308/dista
+  sha256sum dista-recordings-20261223.tar.gz
+  tar -xzf dista-recordings-20261223.tar.gz
+  rm dista-recordings-20261223.tar.gz
   ```
 - **`harness/out/`:** Re-generated locally on the new machine via `python3 harness/runner.py run ci`.
 - **GitHub `main` branch note:** Local `main` is at `399af6e` (ancestor of `feat/module-d-sonar-logger`). Because Dista's governance hook (`harness/hooks/pre_command_guard.py`) blocks agents from pushing directly to remote `main`, if `main` has not been pushed yet, run once manually as repo owner:
