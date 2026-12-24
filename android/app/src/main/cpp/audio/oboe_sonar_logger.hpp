@@ -31,12 +31,12 @@ struct LoggerConfig {
   int sample_rate_hz = 48000;
   double f0_hz = 16000.0;
   double bandwidth_hz = 4000.0;
-  double chirp_duration_s = 0.005;
-  double inter_chirp_gap_s = 0.025;
+  double chirp_duration_s = 0.040;
+  double inter_chirp_gap_s = 0.040;
   double sweep_start_hz = 15000.0;
   double sweep_end_hz = 22000.0;
   double sweep_duration_s = 0.100;
-  double period_s = 0.060;
+  double period_s = 0.160;
   double amplitude = 0.8;
   int input_device_id = 0;
   int output_device_id = 0;
@@ -128,7 +128,7 @@ class OboeSonarLogger final : public oboe::AudioStreamDataCallback,
   dista::dsp::ClippingDetector clipping_detector_{0.95F, 1.0F};
   dista::io::WavWriter wav_writer_;
 
-  std::size_t period_samples_ = 2880U;
+  std::size_t period_samples_ = 7680U;
   std::size_t cycle_cursor_ = 0U;
   std::uint64_t chirp_counter_ = 0U;
   std::int32_t active_mode_ = 0;

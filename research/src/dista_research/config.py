@@ -17,9 +17,9 @@ class ChirpConfig:
     sample_rate_hz: int = 48_000
     f0_hz: float = 16_000.0
     bandwidth_hz: float = 4_000.0
-    chirp_duration_s: float = 0.005
-    # 25 ms gap prevents Up-chirp wall echoes (up to ~4.3 m) from colliding with Down-chirp DP.
-    inter_chirp_gap_s: float = 0.025
+    chirp_duration_s: float = 0.040
+    # 40 ms gap prevents Up-chirp wall echoes (up to ~6.9 m) from colliding with Down-chirp DP.
+    inter_chirp_gap_s: float = 0.040
     amplitude: float = 0.8
     # Hann window suppresses matched-filter autocorrelation sidelobes below -31 dB (Proposal §1.2).
     window_type: WindowType = "hann"
@@ -114,7 +114,7 @@ class SonarVerifyConfig:
     min_wall_psr: float = 5.0
     sidelobe_guard_samples: int = 40
     sidelobe_ref_samples: int = 200
-    expected_period_s: float = 0.060
+    expected_period_s: float = 0.160
 
     def __post_init__(self) -> None:
         if not np.isfinite(self.temperature_c):

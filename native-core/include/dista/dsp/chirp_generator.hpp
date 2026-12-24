@@ -14,9 +14,9 @@ struct ChirpConfig {
   int sample_rate_hz = 48000;
   double f0_hz = 16000.0;
   double bandwidth_hz = 4000.0;
-  double chirp_duration_s = 0.005;
-  // 25 ms gap prevents Up-chirp wall echoes (up to ~4.3 m) from colliding with Down-chirp DP.
-  double inter_chirp_gap_s = 0.025;
+  double chirp_duration_s = 0.040;
+  // 40 ms gap prevents Up-chirp wall echoes (up to ~6.9 m) from colliding with Down-chirp DP.
+  double inter_chirp_gap_s = 0.040;
   double amplitude = 0.8;
   // Hann window suppresses matched-filter autocorrelation sidelobes below -31 dB (Proposal §1.2).
   WindowType window_type = WindowType::kHann;

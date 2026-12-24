@@ -68,12 +68,12 @@ data class AudioCaptureConfig(
         const val DEFAULT_SAMPLE_RATE_HZ = 48_000
         const val DEFAULT_F0_HZ = 16_000.0
         const val DEFAULT_BANDWIDTH_HZ = 4_000.0
-        const val DEFAULT_CHIRP_DURATION_S = 0.005
-        const val DEFAULT_INTER_CHIRP_GAP_S = 0.025
+        const val DEFAULT_CHIRP_DURATION_S = 0.040
+        const val DEFAULT_INTER_CHIRP_GAP_S = 0.040
         const val DEFAULT_SWEEP_START_HZ = 15_000.0
         const val DEFAULT_SWEEP_END_HZ = 22_000.0
         const val DEFAULT_SWEEP_DURATION_S = 0.100
-        const val DEFAULT_PERIOD_S = 0.060
+        const val DEFAULT_PERIOD_S = 0.160
         const val DEFAULT_AMPLITUDE = 0.8
         const val MAX_DURATION_S = 10.0
         const val MAX_PERIOD_S = 10.0

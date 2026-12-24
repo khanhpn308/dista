@@ -60,8 +60,10 @@ def test_parabolic_interpolation_sub_sample_accuracy() -> None:
 def test_echo_recovery_across_acceptance_distances(true_distance_m: float) -> None:
     """Verify Direct Path + Wall Reflection recovery within < 1 cm at 0.5, 1, 2, 3 m."""
     rng = np.random.default_rng(12345)
-    chirp_cfg = ChirpConfig()
-    verify_cfg = SonarVerifyConfig(temperature_c=25.0, speaker_mic_baseline_m=0.14)
+    chirp_cfg = ChirpConfig(chirp_duration_s=0.005, inter_chirp_gap_s=0.025)
+    verify_cfg = SonarVerifyConfig(
+        temperature_c=25.0, speaker_mic_baseline_m=0.14, expected_period_s=0.060
+    )
     c_mps = speed_of_sound_mps(verify_cfg.temperature_c)
 
     pair = generate_up_down_pair(chirp_cfg).astype(np.float64)
@@ -98,8 +100,10 @@ def test_clipping_is_flagged_and_rejected() -> None:
 
 def test_doppler_first_order_cancellation() -> None:
     """Confirm Up-Down chirp pair cancels 1st-order Doppler shift and estimates radial velocity."""
-    chirp_cfg = ChirpConfig()
-    verify_cfg = SonarVerifyConfig(temperature_c=25.0, speaker_mic_baseline_m=0.14)
+    chirp_cfg = ChirpConfig(chirp_duration_s=0.005, inter_chirp_gap_s=0.025)
+    verify_cfg = SonarVerifyConfig(
+        temperature_c=25.0, speaker_mic_baseline_m=0.14, expected_period_s=0.060
+    )
     c_mps = speed_of_sound_mps(verify_cfg.temperature_c)
     true_dist_m = 1.50
     vr_mps = 0.50
@@ -143,8 +147,10 @@ def test_multi_period_median_stacking_rejects_outlier_and_recovers_wall(
 ) -> None:
     """Verify multi-period median stacking (Proposal §1.2) recovers wall even with impulse burst."""
     rng = np.random.default_rng(2026)
-    chirp_cfg = ChirpConfig()
-    verify_cfg = SonarVerifyConfig(temperature_c=25.0, speaker_mic_baseline_m=0.14)
+    chirp_cfg = ChirpConfig(chirp_duration_s=0.005, inter_chirp_gap_s=0.025)
+    verify_cfg = SonarVerifyConfig(
+        temperature_c=25.0, speaker_mic_baseline_m=0.14, expected_period_s=0.060
+    )
     c_mps = speed_of_sound_mps(verify_cfg.temperature_c)
     period_n = round(verify_cfg.expected_period_s * chirp_cfg.sample_rate_hz)
 
@@ -175,8 +181,10 @@ def test_multi_period_median_stacking_rejects_outlier_and_recovers_wall(
 def test_multi_period_stacking_handles_period_boundary_wrap(num_periods: int) -> None:
     """Regression test for P1-01: DP straddling 0 / period_samples - 1 must not drop periods."""
     rng = np.random.default_rng(77)
-    chirp_cfg = ChirpConfig()
-    verify_cfg = SonarVerifyConfig(temperature_c=25.0, speaker_mic_baseline_m=0.14)
+    chirp_cfg = ChirpConfig(chirp_duration_s=0.005, inter_chirp_gap_s=0.025)
+    verify_cfg = SonarVerifyConfig(
+        temperature_c=25.0, speaker_mic_baseline_m=0.14, expected_period_s=0.060
+    )
     c_mps = speed_of_sound_mps(verify_cfg.temperature_c)
     period_n = round(verify_cfg.expected_period_s * chirp_cfg.sample_rate_hz)
 
@@ -214,7 +222,7 @@ def test_multi_period_stacking_prevents_inter_chirp_crosstalk(
     true_distance_m: float, gap_s: float, period_s: float
 ) -> None:
     """Regression test for P1-02: weak -28 dB wall echoes near chirp gaps remain clean."""
-    chirp_cfg = ChirpConfig(inter_chirp_gap_s=gap_s)
+    chirp_cfg = ChirpConfig(chirp_duration_s=0.005, inter_chirp_gap_s=gap_s)
     verify_cfg = SonarVerifyConfig(
         temperature_c=25.0, speaker_mic_baseline_m=0.14, expected_period_s=period_s
     )

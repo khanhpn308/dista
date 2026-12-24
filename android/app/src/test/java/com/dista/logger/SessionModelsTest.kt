@@ -16,7 +16,9 @@ class SessionModelsTest {
         val cfg = AudioCaptureConfig()
         assertTrue(cfg.validate().isEmpty())
         assertEquals(48_000, cfg.sampleRateHz)
-        assertEquals(0.025, cfg.interChirpGapS, 1e-9)
+        assertEquals(0.040, cfg.chirpDurationS, 1e-9)
+        assertEquals(0.040, cfg.interChirpGapS, 1e-9)
+        assertEquals(0.160, cfg.periodS, 1e-9)
     }
 
     @Test
