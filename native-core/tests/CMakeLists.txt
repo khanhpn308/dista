@@ -18,6 +18,8 @@ target_link_libraries(dista_golden_tests PRIVATE dista_core GTest::gtest_main)
 target_compile_options(dista_golden_tests PRIVATE -Wall -Wextra -Wpedantic)
 target_compile_definitions(
   dista_golden_tests
-  PRIVATE DISTA_GOLDEN_PATH="${CMAKE_SOURCE_DIR}/../research/golden_vectors/module_d_chirp_48k.json"
+  PRIVATE
+    DISTA_GOLDEN_PATH="${CMAKE_SOURCE_DIR}/../research/golden_vectors/module_d_chirp_48k.json"
+    DISTA_MODULE_B_GOLDEN_PATH="${CMAKE_SOURCE_DIR}/../research/golden_vectors/module_b_vio_frontend.json"
 )
 add_test(NAME dista_golden_tests COMMAND dista_golden_tests)
