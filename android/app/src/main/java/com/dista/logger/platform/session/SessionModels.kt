@@ -81,6 +81,21 @@ data class AudioCaptureConfig(
     }
 }
 
+/**
+ * Camera2 sensor-array geometry added in schema_version 2 (ADR-002 §4).
+ * Array sizes use [width, height] and scalerCropRegion uses [x, y, width, height]
+ * to match research/src/dista_research/vio_frontend.py load_module_d_session().
+ */
+data class CameraSensorGeometry(
+    val preCorrectionActiveArraySize: List<Int> = emptyList(),
+    val activeArraySize: List<Int> = emptyList(),
+    val physicalSizeMm: List<Float> = emptyList(),
+    val focalLengthsMm: List<Float> = emptyList(),
+    val scalerCropRegion: List<Int> = emptyList(),
+    val sensorOrientationDeg: Int = 0,
+    val distortionCorrectionMode: String = "OFF",
+)
+
 data class CameraMetadataSnapshot(
     val cameraId: String,
     val widthPx: Int,
@@ -88,6 +103,7 @@ data class CameraMetadataSnapshot(
     val timestampSource: String,
     val intrinsics: List<Float>,
     val distortion: List<Float>,
+    val geometry: CameraSensorGeometry? = null,
 )
 
 data class SessionMetadata(
@@ -104,18 +120,11 @@ data class SessionMetadata(
     val audioNegotiatedJson: String? = null,
 ) {
     fun toJson(): String {
-        val camJson =
-            cameraMetadata?.let { cam ->
-                val intr = cam.intrinsics.joinToString(",") { formatFloat(it) }
-                val dist = cam.distortion.joinToString(",") { formatFloat(it) }
-                """{"camera_id":"${escapeJson(cam.cameraId)}","width_px":${cam.widthPx},""" +
-                    """"height_px":${cam.heightPx},"timestamp_source":"${escapeJson(cam.timestampSource)}",""" +
-                    """"lens_intrinsic_calibration":[$intr],"lens_distortion":[$dist]}"""
-            } ?: "null"
+        val camJson = cameraMetadata?.let(::formatCameraJson) ?: "null"
         val negotiatedJson =
             audioNegotiatedJson?.trim()?.takeIf { JsonObjectValidator.isValidSingleJsonObject(it) } ?: "null"
         return """{
-  "schema_version": 1,
+  "schema_version": 2,
   "session_id": "${escapeJson(sessionId)}",
   "mode": "${mode.wireName}",
   "device_model": "${escapeJson(deviceModel)}",
@@ -142,6 +151,29 @@ data class SessionMetadata(
   "camera": $camJson
 }
 """
+    }
+
+    private fun formatCameraJson(cam: CameraMetadataSnapshot): String {
+        val intr = cam.intrinsics.joinToString(",") { formatFloat(it) }
+        val dist = cam.distortion.joinToString(",") { formatFloat(it) }
+        val base =
+            """{"camera_id":"${escapeJson(cam.cameraId)}","width_px":${cam.widthPx},""" +
+                """"height_px":${cam.heightPx},"timestamp_source":"${escapeJson(cam.timestampSource)}",""" +
+                """"lens_intrinsic_calibration":[$intr],"lens_distortion":[$dist]"""
+        val geom = cam.geometry ?: return "$base}"
+        val preArr = geom.preCorrectionActiveArraySize.joinToString(",")
+        val actArr = geom.activeArraySize.joinToString(",")
+        val physMm = geom.physicalSizeMm.joinToString(",") { formatFloat(it) }
+        val focals = geom.focalLengthsMm.joinToString(",") { formatFloat(it) }
+        val crop = geom.scalerCropRegion.joinToString(",")
+        return "$base," +
+            """"pre_correction_active_array_size":[$preArr],""" +
+            """"active_array_size":[$actArr],""" +
+            """"physical_size_mm":[$physMm],""" +
+            """"focal_lengths_mm":[$focals],""" +
+            """"scaler_crop_region":[$crop],""" +
+            """"sensor_orientation_deg":${geom.sensorOrientationDeg},""" +
+            """"distortion_correction_mode":"${escapeJson(geom.distortionCorrectionMode)}"}"""
     }
 
     private fun escapeJson(value: String): String =
