@@ -310,16 +310,53 @@ std::size_t OsCfarDetectInto(const double* envelope, std::size_t count, std::siz
   return kept_count;
 }
 
+struct OmpWorkspace {
+  std::size_t gate_len = 0U;
+  std::size_t grid_count = 0U;
+  std::size_t max_template_len = 0U;
+  std::vector<std::complex<double>> y_gate;
+  std::vector<std::complex<double>> baseband;
+  std::vector<double> taus;
+  std::vector<double> atom_norms;
+  std::vector<std::complex<double>> dict_cols;
+  std::vector<std::complex<double>> residual;
+  std::vector<std::complex<double>> rem;
+  std::vector<std::complex<double>> d_perp;
+
+  bool Init(const SonarDspConfig& cfg, std::size_t template_len) {
+    gate_len = 2U * cfg.omp_gate_half_samples + 1U;
+    grid_count =
+        static_cast<std::size_t>(std::llround(2.0 * static_cast<double>(cfg.omp_grid_half_samples) /
+                                              cfg.omp_grid_step_samples)) +
+        1U;
+    max_template_len = template_len;
+    if (gate_len == 0U || gate_len > kMaxOmpGateLen || grid_count < 2U ||
+        grid_count > kMaxOmpGridCount || max_template_len < 2U) {
+      return false;
+    }
+    y_gate.assign(gate_len, {0.0, 0.0});
+    baseband.assign(max_template_len, {0.0, 0.0});
+    taus.assign(grid_count, 0.0);
+    atom_norms.assign(grid_count, 1.0);
+    dict_cols.assign(grid_count * gate_len, {0.0, 0.0});
+    residual.assign(gate_len, {0.0, 0.0});
+    rem.assign(gate_len, {0.0, 0.0});
+    d_perp.assign(gate_len, {0.0, 0.0});
+    return true;
+  }
+};
+
 std::size_t ComplexOmpResolveInto(const std::complex<float>* complex_mf, std::size_t mf_count,
                                   std::size_t peak_idx,
                                   const std::complex<float>* auto_corr_template,
                                   std::size_t template_count, std::size_t template_center_idx,
-                                  const SonarDspConfig& cfg, OmpPath* out_paths,
+                                  const SonarDspConfig& cfg, OmpWorkspace& ws, OmpPath* out_paths,
                                   std::size_t out_cap) noexcept {
   const std::size_t half_gate = cfg.omp_gate_half_samples;
   const std::size_t gate_len = 2U * half_gate + 1U;
   if (complex_mf == nullptr || auto_corr_template == nullptr || out_paths == nullptr ||
-      out_cap == 0U || gate_len > kMaxOmpGateLen || template_count < 2U || peak_idx < half_gate ||
+      out_cap == 0U || gate_len > ws.gate_len || template_count < 2U ||
+      template_count > ws.max_template_len || peak_idx < half_gate ||
       peak_idx + half_gate >= mf_count) {
     return 0U;
   }
@@ -328,16 +365,15 @@ std::size_t ComplexOmpResolveInto(const std::complex<float>* complex_mf, std::si
       static_cast<std::size_t>(std::llround(2.0 * static_cast<double>(cfg.omp_grid_half_samples) /
                                             cfg.omp_grid_step_samples)) +
       1U;
-  if (grid_count < 2U || grid_count > kMaxOmpGridCount) {
+  if (grid_count < 2U || grid_count > ws.grid_count) {
     return 0U;
   }
 
-  std::vector<std::complex<double>> y_gate(gate_len);
   double y_norm_sq = 0.0;
   for (std::size_t n = 0U; n < gate_len; ++n) {
     const auto v = complex_mf[peak_idx - half_gate + n];
     const std::complex<double> cd(static_cast<double>(v.real()), static_cast<double>(v.imag()));
-    y_gate[n] = cd;
+    ws.y_gate[n] = cd;
     y_norm_sq += std::norm(cd);
   }
   const double y_norm = std::sqrt(y_norm_sq);
@@ -348,26 +384,22 @@ std::size_t ComplexOmpResolveInto(const std::complex<float>* complex_mf, std::si
   const double fc_hz = cfg.chirp.f0_hz + 0.5 * cfg.chirp.bandwidth_hz;
   const double fc_norm = fc_hz / static_cast<double>(cfg.chirp.sample_rate_hz);
 
-  std::vector<std::complex<double>> baseband(template_count);
   for (std::size_t i = 0U; i < template_count; ++i) {
     const double idx_rel = static_cast<double>(i) - static_cast<double>(template_center_idx);
     const double angle = -2.0 * kPi * fc_norm * idx_rel;
     const std::complex<double> demod(std::cos(angle), std::sin(angle));
     const std::complex<double> tv(static_cast<double>(auto_corr_template[i].real()),
                                   static_cast<double>(auto_corr_template[i].imag()));
-    baseband[i] = tv * demod;
+    ws.baseband[i] = tv * demod;
   }
-
-  std::vector<double> taus(grid_count, 0.0);
-  std::vector<double> atom_norms(grid_count, 1.0);
-  std::vector<std::complex<double>> dict_cols(grid_count * gate_len);
 
   const double tau_min = -static_cast<double>(cfg.omp_grid_half_samples);
   const double tau_max = static_cast<double>(cfg.omp_grid_half_samples);
   for (std::size_t g_idx = 0U; g_idx < grid_count; ++g_idx) {
     const double tau = tau_min + (tau_max - tau_min) * static_cast<double>(g_idx) /
                                      static_cast<double>(grid_count - 1U);
-    taus[g_idx] = tau;
+    ws.taus[g_idx] = tau;
+    ws.atom_norms[g_idx] = 1.0;
     double norm_sq = 0.0;
     for (std::size_t n = 0U; n < gate_len; ++n) {
       const double rel_n = static_cast<double>(n) - static_cast<double>(half_gate);
@@ -377,19 +409,19 @@ std::size_t ComplexOmpResolveInto(const std::complex<float>* complex_mf, std::si
         const auto i0 = static_cast<std::size_t>(std::floor(pos));
         const std::size_t i1 = std::min(i0 + 1U, template_count - 1U);
         const double frac = pos - static_cast<double>(i0);
-        const std::complex<double> bb = (1.0 - frac) * baseband[i0] + frac * baseband[i1];
+        const std::complex<double> bb = (1.0 - frac) * ws.baseband[i0] + frac * ws.baseband[i1];
         const double angle = 2.0 * kPi * fc_norm * (rel_n - tau);
         val = bb * std::complex<double>(std::cos(angle), std::sin(angle));
       }
-      dict_cols[g_idx * gate_len + n] = val;
+      ws.dict_cols[g_idx * gate_len + n] = val;
       norm_sq += std::norm(val);
     }
     const double norm = std::sqrt(norm_sq);
     if (norm > 1e-12) {
-      atom_norms[g_idx] = norm;
+      ws.atom_norms[g_idx] = norm;
       const double inv_norm = 1.0 / norm;
       for (std::size_t n = 0U; n < gate_len; ++n) {
-        dict_cols[g_idx * gate_len + n] *= inv_norm;
+        ws.dict_cols[g_idx * gate_len + n] *= inv_norm;
       }
     }
   }
@@ -398,7 +430,7 @@ std::size_t ComplexOmpResolveInto(const std::complex<float>* complex_mf, std::si
       2U, static_cast<std::size_t>(std::llround(3.0 / cfg.omp_grid_step_samples)));
   const std::size_t max_paths = std::min(cfg.omp_max_paths, kMaxOmpPaths);
 
-  std::vector<std::complex<double>> residual = y_gate;
+  std::copy_n(ws.y_gate.data(), gate_len, ws.residual.data());
   std::array<std::size_t, kMaxOmpPaths> selected{};
   std::size_t sel_count = 0U;
   std::array<std::complex<double>, kMaxOmpPaths> alphas{};
@@ -413,9 +445,9 @@ std::size_t ComplexOmpResolveInto(const std::complex<float>* complex_mf, std::si
     return false;
   };
 
-  auto dot_col = [&](std::size_t col, const std::vector<std::complex<double>>& vec) noexcept {
+  auto dot_col = [&](std::size_t col, const std::complex<double>* vec) noexcept {
     std::complex<double> acc{0.0, 0.0};
-    const std::complex<double>* d = &dict_cols[col * gate_len];
+    const std::complex<double>* d = &ws.dict_cols[col * gate_len];
     for (std::size_t n = 0U; n < gate_len; ++n) {
       acc += std::conj(d[n]) * vec[n];
     }
@@ -427,11 +459,11 @@ std::size_t ComplexOmpResolveInto(const std::complex<float>* complex_mf, std::si
     std::array<std::complex<double>, kMaxOmpPaths * kMaxOmpPaths> gram{};
     std::array<std::complex<double>, kMaxOmpPaths> rhs{};
     for (std::size_t r = 0U; r < dim; ++r) {
-      rhs[r] = dot_col(sup[r], y_gate);
+      rhs[r] = dot_col(sup[r], ws.y_gate.data());
       for (std::size_t c = 0U; c < dim; ++c) {
         std::complex<double> acc{0.0, 0.0};
-        const std::complex<double>* dr = &dict_cols[sup[r] * gate_len];
-        const std::complex<double>* dc = &dict_cols[sup[c] * gate_len];
+        const std::complex<double>* dr = &ws.dict_cols[sup[r] * gate_len];
+        const std::complex<double>* dc = &ws.dict_cols[sup[c] * gate_len];
         for (std::size_t n = 0U; n < gate_len; ++n) {
           acc += std::conj(dr[n]) * dc[n];
         }
@@ -451,7 +483,7 @@ std::size_t ComplexOmpResolveInto(const std::complex<float>* complex_mf, std::si
       if (is_masked(g_idx, selected.data(), sel_count)) {
         continue;
       }
-      const double sc = std::abs(dot_col(g_idx, residual));
+      const double sc = std::abs(dot_col(g_idx, ws.residual.data()));
       if (sc > best_score) {
         best_score = sc;
         best_g = g_idx;
@@ -468,8 +500,6 @@ std::size_t ComplexOmpResolveInto(const std::complex<float>* complex_mf, std::si
       std::array<std::complex<double>, kMaxOmpPaths * kMaxOmpPaths> gram_o{};
       std::array<std::complex<double>, kMaxOmpPaths * kMaxOmpPaths> inv_o{};
       std::array<std::complex<double>, kMaxOmpPaths> proj_coeffs{};
-      std::vector<std::complex<double>> rem(gate_len);
-      std::vector<std::complex<double>> d_perp(gate_len);
 
       for (int sweep = 0; sweep < 4; ++sweep) {
         bool changed = false;
@@ -483,8 +513,8 @@ std::size_t ComplexOmpResolveInto(const std::complex<float>* complex_mf, std::si
           for (std::size_t r = 0U; r < dim_o; ++r) {
             for (std::size_t c = 0U; c < dim_o; ++c) {
               std::complex<double> acc{0.0, 0.0};
-              const std::complex<double>* dr = &dict_cols[others[r] * gate_len];
-              const std::complex<double>* dc = &dict_cols[others[c] * gate_len];
+              const std::complex<double>* dr = &ws.dict_cols[others[r] * gate_len];
+              const std::complex<double>* dc = &ws.dict_cols[others[c] * gate_len];
               for (std::size_t n = 0U; n < gate_len; ++n) {
                 acc += std::conj(dr[n]) * dc[n];
               }
@@ -501,7 +531,7 @@ std::size_t ComplexOmpResolveInto(const std::complex<float>* complex_mf, std::si
           // Compute residual rem = (I - P_o) y_gate.
           std::array<std::complex<double>, kMaxOmpPaths> oy{};
           for (std::size_t r = 0U; r < dim_o; ++r) {
-            oy[r] = dot_col(others[r], y_gate);
+            oy[r] = dot_col(others[r], ws.y_gate.data());
           }
           for (std::size_t r = 0U; r < dim_o; ++r) {
             std::complex<double> s{0.0, 0.0};
@@ -513,9 +543,9 @@ std::size_t ComplexOmpResolveInto(const std::complex<float>* complex_mf, std::si
           for (std::size_t n = 0U; n < gate_len; ++n) {
             std::complex<double> p{0.0, 0.0};
             for (std::size_t r = 0U; r < dim_o; ++r) {
-              p += dict_cols[others[r] * gate_len + n] * proj_coeffs[r];
+              p += ws.dict_cols[others[r] * gate_len + n] * proj_coeffs[r];
             }
-            rem[n] = y_gate[n] - p;
+            ws.rem[n] = ws.y_gate[n] - p;
           }
 
           double best_m_score = -1.0;
@@ -525,13 +555,13 @@ std::size_t ComplexOmpResolveInto(const std::complex<float>* complex_mf, std::si
             if (is_masked(g_idx, others.data(), dim_o)) {
               continue;
             }
-            const std::complex<double> num_c = dot_col(g_idx, rem);
+            const std::complex<double> num_c = dot_col(g_idx, ws.rem.data());
             const double num = std::norm(num_c);
 
             for (std::size_t r = 0U; r < dim_o; ++r) {
               std::complex<double> acc{0.0, 0.0};
-              const std::complex<double>* dr = &dict_cols[others[r] * gate_len];
-              const std::complex<double>* dg = &dict_cols[g_idx * gate_len];
+              const std::complex<double>* dr = &ws.dict_cols[others[r] * gate_len];
+              const std::complex<double>* dg = &ws.dict_cols[g_idx * gate_len];
               for (std::size_t n = 0U; n < gate_len; ++n) {
                 acc += std::conj(dr[n]) * dg[n];
               }
@@ -548,10 +578,10 @@ std::size_t ComplexOmpResolveInto(const std::complex<float>* complex_mf, std::si
             for (std::size_t n = 0U; n < gate_len; ++n) {
               std::complex<double> p{0.0, 0.0};
               for (std::size_t r = 0U; r < dim_o; ++r) {
-                p += dict_cols[others[r] * gate_len + n] * proj_coeffs[r];
+                p += ws.dict_cols[others[r] * gate_len + n] * proj_coeffs[r];
               }
-              d_perp[n] = dict_cols[g_idx * gate_len + n] - p;
-              den += std::norm(d_perp[n]);
+              ws.d_perp[n] = ws.dict_cols[g_idx * gate_len + n] - p;
+              den += std::norm(ws.d_perp[n]);
             }
             const double sc = den > 1e-4 ? num / den : -1.0;
             if (sc > best_m_score) {
@@ -577,10 +607,10 @@ std::size_t ComplexOmpResolveInto(const std::complex<float>* complex_mf, std::si
     for (std::size_t n = 0U; n < gate_len; ++n) {
       std::complex<double> recon{0.0, 0.0};
       for (std::size_t k = 0U; k < sel_count; ++k) {
-        recon += dict_cols[selected[k] * gate_len + n] * alphas[k];
+        recon += ws.dict_cols[selected[k] * gate_len + n] * alphas[k];
       }
-      residual[n] = y_gate[n] - recon;
-      res_sq += std::norm(residual[n]);
+      ws.residual[n] = ws.y_gate[n] - recon;
+      res_sq += std::norm(ws.residual[n]);
     }
     if (std::sqrt(res_sq) / y_norm < cfg.omp_residual_tol) {
       break;
@@ -595,8 +625,8 @@ std::size_t ComplexOmpResolveInto(const std::complex<float>* complex_mf, std::si
   for (std::size_t k = 0U; k < sel_count; ++k) {
     const std::size_t g_idx = selected[k];
     raw[k] = OmpPath{
-        static_cast<double>(peak_idx) + taus[g_idx],
-        std::abs(alphas[k]) / atom_norms[g_idx],
+        static_cast<double>(peak_idx) + ws.taus[g_idx],
+        std::abs(alphas[k]) / ws.atom_norms[g_idx],
     };
   }
   std::sort(raw.begin(), raw.begin() + static_cast<std::ptrdiff_t>(sel_count),
@@ -854,9 +884,13 @@ std::vector<OmpPath> ComplexOmpResolve(const std::complex<float>* complex_mf, st
                                        std::size_t template_count, std::size_t template_center_idx,
                                        const SonarDspConfig& cfg) {
   std::vector<OmpPath> out(cfg.omp_max_paths);
+  OmpWorkspace ws;
+  if (!ws.Init(cfg, template_count)) {
+    return {};
+  }
   const std::size_t n =
       ComplexOmpResolveInto(complex_mf, mf_count, peak_idx, auto_corr_template, template_count,
-                            template_center_idx, cfg, out.data(), out.size());
+                            template_center_idx, cfg, ws, out.data(), out.size());
   out.resize(n);
   return out;
 }
@@ -1104,6 +1138,7 @@ struct SonarDspPipeline::Impl {
   std::vector<double> side_buf;
   std::vector<double> abs_dev_buf;
   std::vector<double> median_buf;
+  OmpWorkspace omp_ws;
 
   std::vector<std::vector<double>> up_history;
   std::vector<std::vector<double>> down_history;
@@ -1155,6 +1190,10 @@ struct SonarDspPipeline::Impl {
 
     up_history.assign(cfg.static_stack_size, std::vector<double>(slice_up_len, 0.0));
     down_history.assign(cfg.static_stack_size, std::vector<double>(slice_down_len, 0.0));
+    const std::size_t max_tpl_len = std::max(mf.AutoCorrUp().size(), mf.AutoCorrDown().size());
+    if (!omp_ws.Init(cfg, max_tpl_len)) {
+      return;
+    }
     initialized = true;
   }
 
@@ -1378,9 +1417,9 @@ SonarFrameOutput SonarDspPipeline::ProcessFrame(
           }
           continue;
         }
-        const std::size_t np =
-            ComplexOmpResolveInto(cmf_slice, slice_len, cands[i].sample_idx, ac_tpl.data(),
-                                  ac_tpl.size(), ac_center, impl_->cfg, paths.data(), paths.size());
+        const std::size_t np = ComplexOmpResolveInto(
+            cmf_slice, slice_len, cands[i].sample_idx, ac_tpl.data(), ac_tpl.size(), ac_center,
+            impl_->cfg, impl_->omp_ws, paths.data(), paths.size());
         if (np < 2U) {
           if (r_len < refined.size()) {
             refined[r_len++] = cands[i];
@@ -1440,6 +1479,89 @@ SonarFrameOutput SonarDspPipeline::ProcessFrame(
     impl_->last_v_r_mps = v_r_hint_mps;
   }
   return out;
+}
+
+SonarStreamProcessor::SonarStreamProcessor(const SonarDspConfig& cfg) : pipeline_(cfg) {
+  if (!pipeline_.IsInitialized()) {
+    return;
+  }
+  const auto period_i = cfg.PeriodSamples();
+  if (period_i <= 0) {
+    return;
+  }
+  period_samples_ = static_cast<std::size_t>(period_i);
+  const std::size_t chirp_len = pipeline_.MatchedFilter().ChirpLen();
+  constexpr std::size_t kPreMarginSamples = 200U;
+  frame_len_ = std::min(cfg.fft_size, period_samples_ + chirp_len + 2U * kPreMarginSamples);
+  if (period_samples_ > frame_len_) {
+    return;
+  }
+  rolling_buf_.assign(frame_len_, 0.0F);
+  fill_ = 0U;
+  initialized_ = true;
+}
+
+SonarStreamProcessor::~SonarStreamProcessor() = default;
+SonarStreamProcessor::SonarStreamProcessor(SonarStreamProcessor&&) noexcept = default;
+SonarStreamProcessor& SonarStreamProcessor::operator=(SonarStreamProcessor&&) noexcept = default;
+
+bool SonarStreamProcessor::IsInitialized() const noexcept {
+  return initialized_;
+}
+std::size_t SonarStreamProcessor::FrameLen() const noexcept {
+  return frame_len_;
+}
+std::size_t SonarStreamProcessor::PeriodSamples() const noexcept {
+  return period_samples_;
+}
+
+void SonarStreamProcessor::Reset() noexcept {
+  fill_ = 0U;
+  pipeline_.Reset();
+}
+
+std::size_t SonarStreamProcessor::PushPcmChunk(
+    const float* samples, std::size_t count, std::int64_t latest_boottime_ns,
+    dista::rt::SpscRingBuffer<SonarFrameOutput>& out_ring, std::optional<double> v_r_hint_mps,
+    bool enable_omp) noexcept {
+  if (!initialized_ || samples == nullptr || count == 0U) {
+    return 0U;
+  }
+  const double sr = static_cast<double>(pipeline_.Config().chirp.sample_rate_hz);
+  std::size_t emitted = 0U;
+  std::size_t offset = 0U;
+
+  while (offset < count) {
+    const std::size_t space = frame_len_ - fill_;
+    const std::size_t copy_n = std::min(space, count - offset);
+    std::copy_n(samples + static_cast<std::ptrdiff_t>(offset), copy_n,
+                rolling_buf_.data() + static_cast<std::ptrdiff_t>(fill_));
+    fill_ += copy_n;
+    offset += copy_n;
+
+    if (fill_ == frame_len_) {
+      const std::size_t remaining_after = count - offset;
+      const auto delta_ns =
+          static_cast<std::int64_t>(std::llround(static_cast<double>(remaining_after) * 1e9 / sr));
+      const std::int64_t frame_ts_ns =
+          latest_boottime_ns > delta_ns ? latest_boottime_ns - delta_ns : 0;
+
+      const SonarFrameOutput frame =
+          pipeline_.ProcessFrame(rolling_buf_.data(), frame_len_, frame_ts_ns, v_r_hint_mps,
+                                 std::nullopt, std::nullopt, enable_omp);
+      static_cast<void>(out_ring.Push(&frame, 1U));
+      ++emitted;
+
+      const std::size_t keep = frame_len_ - period_samples_;
+      if (keep > 0U) {
+        std::memmove(rolling_buf_.data(),
+                     rolling_buf_.data() + static_cast<std::ptrdiff_t>(period_samples_),
+                     keep * sizeof(float));
+      }
+      fill_ = keep;
+    }
+  }
+  return emitted;
 }
 
 }  // namespace dista::dsp

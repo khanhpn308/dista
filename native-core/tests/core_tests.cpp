@@ -436,4 +436,102 @@ TEST(SonarDspTest, ComplexOmpResolvesTwoCloseOrthogonalPhasePaths) {
   EXPECT_LT(std::fabs(hi_est - tau2) * 0.5 * c_mps / fs, 0.015);
 }
 
+TEST(SonarDspTest, PipelineProcessFrameTriggersZeroAllocOmpOnBroadenedPeak) {
+  dista::dsp::SonarDspConfig cfg;
+  const double c_mps = dista::dsp::SpeedOfSoundMps(cfg.temperature_c);
+  const double fs = static_cast<double>(cfg.chirp.sample_rate_hz);
+  const std::size_t dp_up_idx = 200U;
+  const int dp_down_idx = static_cast<int>(dp_up_idx) + cfg.InterPairSamples();
+
+  const auto tx = MakePairFrame(cfg, dp_up_idx, 10000U);
+  // Two reflectors separated by 10.0 cm (< 11.22 cm Hann FWHM_0) create a broadened peak
+  // (> 1.3 * FWHM_0) inside ProcessFrame, exercising the preallocated OmpWorkspace path.
+  const double d1_m = 1.40;
+  const double d2_m = 1.50;
+  const double lag1 = (2.0 * d1_m - cfg.speaker_mic_baseline_m) / c_mps * fs;
+  const double lag2 = (2.0 * d2_m - cfg.speaker_mic_baseline_m) / c_mps * fs;
+  const auto echo1 = AddShiftedEcho(tx, lag1, 0.06F);
+  const auto echo2 = AddShiftedEcho(tx, lag2, 0.055F);
+
+  std::vector<float> rx(tx.size(), 0.0F);
+  for (std::size_t i = 0; i < tx.size(); ++i) {
+    rx[i] = 0.45F * tx[i] + echo1[i] + echo2[i];
+  }
+
+  dista::dsp::SonarDspPipeline pipe(cfg);
+  ASSERT_TRUE(pipe.IsInitialized());
+  const auto out = pipe.ProcessFrame(rx.data(), rx.size(), 5000LL, std::nullopt,
+                                     static_cast<int>(dp_up_idx), dp_down_idx, true);
+  ASSERT_TRUE(out.is_unclipped);
+  ASSERT_GE(out.num_candidates, 1U);
+
+  bool any_near_pair = false;
+  for (std::size_t i = 0; i < out.num_candidates; ++i) {
+    if (std::fabs(out.candidates[i].distance_m - d1_m) < 0.04 ||
+        std::fabs(out.candidates[i].distance_m - d2_m) < 0.04 || out.candidates[i].omp_refined) {
+      any_near_pair = true;
+    }
+  }
+  EXPECT_TRUE(any_near_pair);
+}
+
+TEST(SonarDspTest, StreamProcessorEmitsPeriodicOutputsToSpscRing) {
+  dista::dsp::SonarDspConfig cfg;
+  dista::dsp::SonarStreamProcessor proc(cfg);
+  ASSERT_TRUE(proc.IsInitialized());
+
+  const auto period_n = static_cast<std::size_t>(cfg.PeriodSamples());
+  const double c_mps = dista::dsp::SpeedOfSoundMps(cfg.temperature_c);
+  const double fs = static_cast<double>(cfg.chirp.sample_rate_hz);
+  const double wall_lag = (2.0 * 1.50 - cfg.speaker_mic_baseline_m) / c_mps * fs;
+
+  const auto one_period_tx = MakePairFrame(cfg, 200U, period_n);
+  const auto one_period_echo = AddShiftedEcho(one_period_tx, wall_lag, 0.06F);
+  std::vector<float> one_period(period_n, 0.0F);
+  for (std::size_t i = 0; i < period_n; ++i) {
+    one_period[i] = 0.45F * one_period_tx[i] + one_period_echo[i];
+  }
+
+  constexpr std::size_t kNumPeriods = 6U;
+  std::vector<float> stream(kNumPeriods * period_n, 0.0F);
+  for (std::size_t p = 0; p < kNumPeriods; ++p) {
+    std::copy_n(one_period.data(), period_n,
+                stream.data() + static_cast<std::ptrdiff_t>(p * period_n));
+  }
+
+  dista::rt::SpscRingBuffer<dista::dsp::SonarFrameOutput> out_ring(32U);
+  constexpr std::size_t kChunk = 192U;  // Matches realme RMX3461 output burst size.
+  std::size_t emitted = 0U;
+  std::int64_t ts_ns = 1000000000LL;
+  for (std::size_t off = 0; off < stream.size(); off += kChunk) {
+    const std::size_t n = std::min(kChunk, stream.size() - off);
+    ts_ns += static_cast<std::int64_t>(std::llround(static_cast<double>(n) * 1e9 / fs));
+    emitted += proc.PushPcmChunk(stream.data() + static_cast<std::ptrdiff_t>(off), n, ts_ns,
+                                 out_ring, std::nullopt, true);
+  }
+
+  EXPECT_GE(emitted, 4U);
+  EXPECT_EQ(out_ring.DroppedCount(), 0U);
+
+  std::array<dista::dsp::SonarFrameOutput, 16U> outputs{};
+  const std::size_t popped = out_ring.Pop(outputs.data(), outputs.size());
+  ASSERT_EQ(popped, emitted);
+
+  std::int64_t prev_ts = 0;
+  for (std::size_t i = 0; i < popped; ++i) {
+    EXPECT_TRUE(outputs[i].is_unclipped);
+    EXPECT_GT(outputs[i].timestamp_boottime_ns, prev_ts);
+    prev_ts = outputs[i].timestamp_boottime_ns;
+  }
+
+  const auto& last = outputs[popped - 1U];
+  bool found_wall = false;
+  for (std::size_t i = 0; i < last.num_candidates; ++i) {
+    if (std::fabs(last.candidates[i].distance_m - 1.50) < 0.015) {
+      found_wall = true;
+    }
+  }
+  EXPECT_TRUE(found_wall);
+}
+
 }  // namespace

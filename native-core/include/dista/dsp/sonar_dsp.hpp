@@ -9,6 +9,7 @@
 #include <vector>
 
 #include "dista/dsp/chirp_generator.hpp"
+#include "dista/rt/spsc_ring_buffer.hpp"
 
 namespace dista::dsp {
 
@@ -195,6 +196,39 @@ class SonarDspPipeline {
  private:
   struct Impl;
   std::unique_ptr<Impl> impl_;
+};
+
+// Pure C++17 rolling-window PCM framer wrapping SonarDspPipeline.
+// Zero heap allocations after construction; intended for dedicated DSP worker thread.
+class SonarStreamProcessor {
+ public:
+  explicit SonarStreamProcessor(const SonarDspConfig& cfg = SonarDspConfig{});
+  ~SonarStreamProcessor();
+
+  SonarStreamProcessor(const SonarStreamProcessor&) = delete;
+  SonarStreamProcessor& operator=(const SonarStreamProcessor&) = delete;
+  SonarStreamProcessor(SonarStreamProcessor&&) noexcept;
+  SonarStreamProcessor& operator=(SonarStreamProcessor&&) noexcept;
+
+  [[nodiscard]] bool IsInitialized() const noexcept;
+  [[nodiscard]] std::size_t FrameLen() const noexcept;
+  [[nodiscard]] std::size_t PeriodSamples() const noexcept;
+  void Reset() noexcept;
+
+  // Appends PCM chunk into rolling buffer; emits one SonarFrameOutput per period_samples
+  // once the initial FrameLen() window is filled. Returns number of frames emitted.
+  std::size_t PushPcmChunk(const float* samples, std::size_t count, std::int64_t latest_boottime_ns,
+                           dista::rt::SpscRingBuffer<SonarFrameOutput>& out_ring,
+                           std::optional<double> v_r_hint_mps = std::nullopt,
+                           bool enable_omp = true) noexcept;
+
+ private:
+  SonarDspPipeline pipeline_;
+  std::size_t frame_len_ = 0U;
+  std::size_t period_samples_ = 0U;
+  std::size_t fill_ = 0U;
+  std::vector<float> rolling_buf_;
+  bool initialized_ = false;
 };
 
 }  // namespace dista::dsp

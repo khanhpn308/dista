@@ -11,6 +11,7 @@
 #include <thread>
 #include <vector>
 
+#include "audio/sonar_dsp_worker.hpp"
 #include "dista/dsp/chirp_generator.hpp"
 #include "dista/dsp/clipping_detector.hpp"
 #include "dista/io/wav_writer.hpp"
@@ -142,7 +143,8 @@ class OboeSonarLogger final : public oboe::AudioStreamDataCallback,
   std::atomic<std::int64_t> total_frames_atomic_{0};
   std::atomic<bool> clipped_atomic_{false};
   std::atomic<std::uint64_t> dropped_atomic_{0};
-  std::thread io_thread_;  // @dista-non-rt
+  std::thread io_thread_;                       // @dista-non-rt
+  std::unique_ptr<SonarDspWorker> dsp_worker_;  // @dista-non-rt: off-RT Module A DSP worker
 
   NegotiatedAudioInfo negotiated_;
 };
