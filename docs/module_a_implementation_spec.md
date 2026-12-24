@@ -52,7 +52,7 @@ Toàn bộ quá trình biến đổi từ mảng mẫu `PCM 48 kHz` sang tập �
    - Nửa cửa sổ bảo vệ (guard cells): $G = 32$ mẫu (`~0,67 ms`, bao trọn búp chính Hann $\mathrm{FWHM}_0 = 31{,}09$ mẫu).
    - Tổng số ô tham chiếu hai bên: $N_{\text{ref}} = 256$ mẫu (`128` mẫu mỗi bên, bỏ qua vùng chạm Direct Path).
    - Hạng thống kê thứ tự: $k = \lfloor 0{,}75\,N_{\text{ref}} \rfloor = 192$ (miễn nhiễm với tối đa $N_{\text{ref}} - k = 64$ ô clutter mạnh lân cận, tránh *Target Masking*).
-   - Ngưỡng phát hiện $E[n] > \alpha \cdot E_{(k)}[n]$ (hệ số $\alpha$ hiệu chuẩn thực nghiệm ở Chặng 1), tiếp theo là triệt cực đại cục bộ **NMS** với bán kính tối thiểu `24` mẫu (`0,5 ms`), giữ tối đa $J_{\max} = 8$ ứng viên mạnh nhất mỗi nhánh Up/Down.
+   - Ngưỡng phát hiện $E[n] > \alpha \cdot E_{(k)}[n]$ (giá trị hiệu chuẩn thực nghiệm ở Chặng 1 trên `out3_in19`: $\alpha = 1{,}30$, đạt `5/5` mốc `0,5–2,5 m`, `0` báo giả `< 0,28 m`), tiếp theo là triệt cực đại cục bộ **NMS** với bán kính tối thiểu `24` mẫu (`0,5 ms`), giữ tối đa $J_{\max} = 8$ ứng viên mạnh nhất mỗi nhánh Up/Down.
    - Mỗi ứng viên được gán chỉ số tỷ số đỉnh trên búp phụ (**PSR** bền vững theo median/MAD như `compute_psr()`):
 
 $$\mathrm{PSR}_{k,j} = \frac{P(\tau_{k,j}) - \mu_{\text{side}}}{\sigma_{\text{side}}}$$

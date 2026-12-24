@@ -14,6 +14,7 @@
 
 #include "dista/dsp/chirp_generator.hpp"
 #include "dista/dsp/clipping_detector.hpp"
+#include "dista/dsp/sonar_dsp.hpp"
 #include "dista/io/wav_writer.hpp"
 #include "dista/rt/clock_normalize.hpp"
 #include "dista/rt/spsc_ring_buffer.hpp"
@@ -227,6 +228,212 @@ TEST(WavWriterTest, WritesValidFloat32RiffHeaderAndSamples) {
   for (std::size_t i = 0; i < samples.size(); ++i) {
     EXPECT_FLOAT_EQ(read_back[i], samples[i]);
   }
+}
+
+namespace {
+
+std::vector<float> MakePairFrame(const dista::dsp::SonarDspConfig& cfg, std::size_t dp_up_idx,
+                                 std::size_t frame_len) {
+  const auto up = dista::dsp::GenerateUpChirp(cfg.chirp);
+  const auto down = dista::dsp::GenerateDownChirp(cfg.chirp);
+  const std::size_t dp_down_idx = dp_up_idx + static_cast<std::size_t>(cfg.InterPairSamples());
+  std::vector<float> tx(frame_len, 0.0F);
+  for (std::size_t i = 0; i < up.size() && dp_up_idx + i < frame_len; ++i) {
+    tx[dp_up_idx + i] += up[i];
+  }
+  for (std::size_t i = 0; i < down.size() && dp_down_idx + i < frame_len; ++i) {
+    tx[dp_down_idx + i] += down[i];
+  }
+  return tx;
+}
+
+std::vector<float> AddShiftedEcho(const std::vector<float>& tx, double delay_samples, float gain) {
+  std::vector<float> out(tx.size(), 0.0F);
+  const double floor_d = std::floor(delay_samples);
+  const auto shift = static_cast<std::ptrdiff_t>(floor_d);
+  const double frac = delay_samples - floor_d;
+  for (std::size_t i = 0; i < tx.size(); ++i) {
+    const double src = static_cast<double>(i) - static_cast<double>(shift);
+    if (src >= 1.0 && src < static_cast<double>(tx.size())) {
+      const auto i0 = static_cast<std::size_t>(src);
+      const float s0 = tx[i0];
+      const float s1 = tx[i0 - 1U];
+      out[i] = gain * static_cast<float>((1.0 - frac) * static_cast<double>(s0) +
+                                         frac * static_cast<double>(s1));
+    }
+  }
+  return out;
+}
+
+}  // namespace
+
+TEST(SonarDspTest, ValidatesConfigAndRejectsBadParameters) {
+  dista::dsp::SonarDspConfig cfg;
+  EXPECT_TRUE(cfg.IsValid());
+  EXPECT_EQ(cfg.PeriodSamples(), 7680);
+  EXPECT_DOUBLE_EQ(cfg.cfar_rank_ratio, 0.75);
+  EXPECT_DOUBLE_EQ(cfg.cfar_alpha, 1.30);
+
+  dista::dsp::SonarDspConfig bad_fft;
+  bad_fft.fft_size = 12000U;
+  EXPECT_FALSE(bad_fft.IsValid());
+
+  dista::dsp::SonarDspConfig bad_rank;
+  bad_rank.cfar_rank_ratio = 1.0;
+  EXPECT_FALSE(bad_rank.IsValid());
+
+  dista::dsp::SonarDspConfig bad_stack;
+  bad_stack.static_stack_size = 3U;
+  bad_stack.motion_stack_size = 4U;
+  EXPECT_FALSE(bad_stack.IsValid());
+}
+
+TEST(SonarDspTest, ClippingGateRejectsSaturationAndNonFinite) {
+  dista::dsp::SonarDspConfig cfg;
+  dista::dsp::SonarDspPipeline pipe(cfg);
+  ASSERT_TRUE(pipe.IsInitialized());
+
+  std::vector<float> hot(10000U, 0.0F);
+  hot[500] = 0.95F;
+  const auto out_hot = pipe.ProcessFrame(hot.data(), hot.size());
+  EXPECT_FALSE(out_hot.is_unclipped);
+  EXPECT_EQ(out_hot.num_candidates, 0U);
+
+  std::vector<float> bad_nan(10000U, 0.0F);
+  bad_nan[12] = std::numeric_limits<float>::quiet_NaN();
+  const auto out_nan = pipe.ProcessFrame(bad_nan.data(), bad_nan.size());
+  EXPECT_FALSE(out_nan.is_unclipped);
+  EXPECT_EQ(out_nan.num_candidates, 0U);
+}
+
+TEST(SonarDspTest, DetectsWeakWallBehindStrongClutterAndExcludesDirectPath) {
+  dista::dsp::SonarDspConfig cfg;
+  const double c_mps = dista::dsp::SpeedOfSoundMps(cfg.temperature_c);
+  const double fs = static_cast<double>(cfg.chirp.sample_rate_hz);
+  const std::size_t dp_up_idx = 200U;
+  const int dp_down_idx = static_cast<int>(dp_up_idx) + cfg.InterPairSamples();
+
+  const auto tx = MakePairFrame(cfg, dp_up_idx, 10000U);
+  const double clutter_lag = (2.0 * 0.85 - cfg.speaker_mic_baseline_m) / c_mps * fs;
+  const double wall_lag = (2.0 * 2.20 - cfg.speaker_mic_baseline_m) / c_mps * fs;
+  const auto clutter = AddShiftedEcho(tx, clutter_lag, 0.08F);
+  const auto wall = AddShiftedEcho(tx, wall_lag, 0.025F);
+
+  std::vector<float> rx(tx.size(), 0.0F);
+  for (std::size_t i = 0; i < tx.size(); ++i) {
+    rx[i] = 0.45F * tx[i] + clutter[i] + wall[i];
+  }
+
+  dista::dsp::SonarDspPipeline pipe(cfg);
+  ASSERT_TRUE(pipe.IsInitialized());
+  const auto out = pipe.ProcessFrame(rx.data(), rx.size(), 1000LL, std::nullopt,
+                                     static_cast<int>(dp_up_idx), dp_down_idx, false);
+  EXPECT_TRUE(out.is_unclipped);
+  ASSERT_GE(out.num_candidates, 2U);
+
+  bool found_wall = false;
+  bool found_clutter = false;
+  for (std::size_t i = 0; i < out.num_candidates; ++i) {
+    EXPECT_GE(out.candidates[i].distance_m, cfg.min_wall_distance_m - 0.02);
+    if (std::fabs(out.candidates[i].distance_m - 2.20) < 0.015) {
+      found_wall = true;
+    }
+    if (std::fabs(out.candidates[i].distance_m - 0.85) < 0.015) {
+      found_clutter = true;
+    }
+  }
+  EXPECT_TRUE(found_wall);
+  EXPECT_TRUE(found_clutter);
+}
+
+TEST(SonarDspTest, AdaptiveStackingUsesStaticFiveAndMovingOne) {
+  dista::dsp::SonarDspConfig cfg;
+  const double c_mps = dista::dsp::SpeedOfSoundMps(cfg.temperature_c);
+  const double fs = static_cast<double>(cfg.chirp.sample_rate_hz);
+  const std::size_t dp_up_idx = 200U;
+  const int dp_down_idx = static_cast<int>(dp_up_idx) + cfg.InterPairSamples();
+
+  const auto tx = MakePairFrame(cfg, dp_up_idx, 10000U);
+  const double wall_lag = (2.0 * 1.40 - cfg.speaker_mic_baseline_m) / c_mps * fs;
+  const auto wall = AddShiftedEcho(tx, wall_lag, 0.06F);
+  std::vector<float> frame(tx.size(), 0.0F);
+  for (std::size_t i = 0; i < tx.size(); ++i) {
+    frame[i] = 0.45F * tx[i] + wall[i];
+  }
+
+  dista::dsp::SonarDspPipeline pipe(cfg);
+  dista::dsp::SonarFrameOutput out{};
+  for (int k = 0; k < 5; ++k) {
+    out = pipe.ProcessFrame(frame.data(), frame.size(), k * 160000000LL, std::nullopt,
+                            static_cast<int>(dp_up_idx), dp_down_idx, false);
+  }
+  EXPECT_EQ(out.stack_depth_used, 5U);
+
+  out = pipe.ProcessFrame(frame.data(), frame.size(), 800000000LL, 0.30,
+                          static_cast<int>(dp_up_idx), dp_down_idx, false);
+  EXPECT_EQ(out.stack_depth_used, 1U);
+}
+
+TEST(SonarDspTest, ReferenceFwhmMatchesHannChirpAnalyticWidth) {
+  dista::dsp::SonarDspConfig cfg;
+  dista::dsp::FftMatchedFilter mf(cfg);
+  ASSERT_TRUE(mf.IsInitialized());
+  EXPECT_NEAR(mf.ReferenceFwhmSamples(), 31.09, 0.25);
+}
+
+TEST(SonarDspTest, ComplexOmpResolvesTwoCloseOrthogonalPhasePaths) {
+  dista::dsp::SonarDspConfig cfg;
+  dista::dsp::FftMatchedFilter mf(cfg);
+  ASSERT_TRUE(mf.IsInitialized());
+
+  const auto& tpl = mf.AutoCorrUp();
+  const std::size_t center = mf.AutoCorrUpCenter();
+  const double c_mps = dista::dsp::SpeedOfSoundMps(cfg.temperature_c);
+  const double fs = static_cast<double>(cfg.chirp.sample_rate_hz);
+  const double fc_norm = (cfg.chirp.f0_hz + 0.5 * cfg.chirp.bandwidth_hz) / fs;
+  constexpr double kPi = 3.14159265358979323846;
+
+  std::vector<std::complex<double>> baseband(tpl.size());
+  for (std::size_t i = 0; i < tpl.size(); ++i) {
+    const double rel = static_cast<double>(i) - static_cast<double>(center);
+    const double ang = -2.0 * kPi * fc_norm * rel;
+    const std::complex<double> v(static_cast<double>(tpl[i].real()),
+                                 static_cast<double>(tpl[i].imag()));
+    baseband[i] = v * std::complex<double>(std::cos(ang), std::sin(ang));
+  }
+
+  auto eval_tpl = [&](double rel_n, double tau) -> std::complex<double> {
+    const double pos = static_cast<double>(center) + rel_n - tau;
+    const auto i0 = static_cast<std::size_t>(std::floor(pos));
+    const std::size_t i1 = std::min(i0 + 1U, baseband.size() - 1U);
+    const double frac = pos - static_cast<double>(i0);
+    const std::complex<double> bb = (1.0 - frac) * baseband[i0] + frac * baseband[i1];
+    const double ang = 2.0 * kPi * fc_norm * (rel_n - tau);
+    return bb * std::complex<double>(std::cos(ang), std::sin(ang));
+  };
+
+  const double sep_m = 0.060;
+  const double delta = (2.0 * sep_m) / c_mps * fs;
+  const double tau1 = -0.5 * delta;
+  const double tau2 = 0.5 * delta;
+  const std::size_t half_gate = cfg.omp_gate_half_samples;
+  std::vector<std::complex<float>> gate(2U * half_gate + 1U);
+  for (std::size_t n = 0; n < gate.size(); ++n) {
+    const double rel_n = static_cast<double>(n) - static_cast<double>(half_gate);
+    const std::complex<double> s =
+        eval_tpl(rel_n, tau1) + std::complex<double>(0.0, 0.80) * eval_tpl(rel_n, tau2);
+    gate[n] = {static_cast<float>(s.real()), static_cast<float>(s.imag())};
+  }
+
+  const auto resolved = dista::dsp::ComplexOmpResolve(gate.data(), gate.size(), half_gate,
+                                                      tpl.data(), tpl.size(), center, cfg);
+  ASSERT_GE(resolved.size(), 2U);
+  const double e0 = resolved[0].sub_sample_idx - static_cast<double>(half_gate);
+  const double e1 = resolved[1].sub_sample_idx - static_cast<double>(half_gate);
+  const double lo_est = std::min(e0, e1);
+  const double hi_est = std::max(e0, e1);
+  EXPECT_LT(std::fabs(lo_est - tau1) * 0.5 * c_mps / fs, 0.015);
+  EXPECT_LT(std::fabs(hi_est - tau2) * 0.5 * c_mps / fs, 0.015);
 }
 
 }  // namespace
