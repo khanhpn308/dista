@@ -49,6 +49,7 @@ struct LoggerConfig {
 
 struct AudioAnchor {
   std::int64_t frame_idx = 0;
+  std::int64_t software_frame_idx = 0;  // Post-drain rx_ring_ counter matching RunIoLoop origin.
   std::int64_t boottime_ns = 0;
   std::int32_t xruns_in = 0;
   std::int32_t xruns_out = 0;
@@ -109,11 +110,12 @@ class OboeSonarLogger final : public oboe::AudioStreamDataCallback,
   void onErrorAfterClose(oboe::AudioStream* audio_stream, oboe::Result error) override;
 
  private:
-  void RunIoLoop(int anchors_fd, int tx_meta_fd) noexcept;
-  void DrainInputStartupFrames() noexcept;
+  void RunIoLoop(int anchors_fd, int tx_meta_fd, int sample_rate_hz,
+                 std::int64_t drained_startup_frames) noexcept;
+  std::int64_t DrainInputStartupFrames() noexcept;
   void SampleHardwareAnchor(std::int32_t& last_xruns_in, std::int32_t& last_xruns_out,
-                            std::int64_t& last_hw_anchor_frame,
-                            std::int64_t anchor_interval_frames) noexcept;
+                            std::int64_t& last_hw_anchor_frame, std::int64_t anchor_interval_frames,
+                            std::int64_t drained_startup_frames) noexcept;
   void CloseStreamsLocked() noexcept;
   static std::int64_t NowBoottimeNs() noexcept;
   static std::int64_t NowMonotonicNs() noexcept;

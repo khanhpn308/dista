@@ -492,6 +492,8 @@ std::size_t ComplexOmpResolveInto(const std::complex<float>* complex_mf, std::si
     if (best_score <= 0.0) {
       break;
     }
+    std::array<std::size_t, kMaxOmpPaths> prev_selected = selected;
+    const std::size_t prev_sel_count = sel_count;
     selected[sel_count++] = best_g;
 
     // Orthogonalized cyclic LS coordinate refinement (matches Python RELAX/back-fitting OMP).
@@ -601,7 +603,8 @@ std::size_t ComplexOmpResolveInto(const std::complex<float>* complex_mf, std::si
     }
 
     if (!solve_support(selected.data(), sel_count, alphas)) {
-      --sel_count;
+      selected = prev_selected;
+      sel_count = prev_sel_count;
       break;
     }
     double res_sq = 0.0;
@@ -775,7 +778,8 @@ bool SonarDspConfig::IsValid() const {
          max_pair_amp_ratio >= 1.0 && std::isfinite(omp_fwhm_trigger_ratio) &&
          omp_fwhm_trigger_ratio > 1.0 && omp_max_paths >= 1U && omp_max_paths <= kMaxOmpPaths &&
          omp_residual_tol > 0.0 && omp_residual_tol < 1.0 && omp_gate_half_samples >= 4U &&
-         omp_grid_half_samples >= 1U && std::isfinite(omp_grid_ratio) &&
+         omp_gate_half_samples <= (kMaxOmpGateLen - 1U) / 2U && omp_grid_half_samples >= 1U &&
+         std::isfinite(omp_grid_ratio) &&
          omp_grid_ratio + 1.0 <= static_cast<double>(kMaxOmpGridCount);
 }
 
@@ -1549,6 +1553,9 @@ SonarStreamProcessor::SonarStreamProcessor(const SonarDspConfig& cfg) : pipeline
   const std::size_t chirp_len = pipeline_.MatchedFilter().ChirpLen();
   constexpr std::size_t kPreMarginSamples = 200U;
   constexpr std::size_t kAcqPeriods = 4U;
+  if (period_samples_ <= kPreMarginSamples) {
+    return;
+  }
   frame_len_ = std::min(cfg.fft_size, period_samples_ + chirp_len + 2U * kPreMarginSamples);
   if (period_samples_ > frame_len_) {
     return;
@@ -1651,18 +1658,72 @@ bool SonarStreamProcessor::AcquirePhaseAndDrain() noexcept {
         best_d = i;
       }
     }
+    // Reject silent or flat noise periods before committing to a DP phase lock (P1-A).
+    const double peak_u = probe_up_[base + best_u];
+    const double peak_d = probe_down_[base + best_d];
+    if (peak_u < 1e-4 || peak_d < 1e-4) {
+      continue;
+    }
+    // Subsample median estimate across 32 evenly spaced bins for fast zero-alloc noise floor.
+    constexpr std::size_t kFloorSamples = 32U;
+    std::array<double, kFloorSamples> su{};
+    std::array<double, kFloorSamples> sd{};
+    for (std::size_t b = 0U; b < kFloorSamples; ++b) {
+      const std::size_t idx = base + (b * period_samples_) / kFloorSamples;
+      su[b] = probe_up_[idx];
+      sd[b] = probe_down_[idx];
+    }
+    std::nth_element(su.begin(), su.begin() + static_cast<std::ptrdiff_t>(kFloorSamples / 2U),
+                     su.end());
+    std::nth_element(sd.begin(), sd.begin() + static_cast<std::ptrdiff_t>(kFloorSamples / 2U),
+                     sd.end());
+    const double floor_u = std::max(su[kFloorSamples / 2U], 1e-9);
+    const double floor_d = std::max(sd[kFloorSamples / 2U], 1e-9);
+    if (peak_u < 5.0 * floor_u || peak_d < 5.0 * floor_d) {
+      continue;
+    }
     up_offsets[count_k] = best_u;
     down_offsets[count_k] = best_d;
     ++count_k;
   }
-  if (count_k == 0U) {
+  if (count_k < 2U) {
     return false;
   }
 
   const std::size_t up_mod = CircularMedoid(up_offsets.data(), count_k, period_samples_);
   const std::size_t down_mod = CircularMedoid(down_offsets.data(), count_k, period_samples_);
-  constexpr std::size_t kPreMarginSamples = 200U;
+
+  // Require circular inter-period agreement around both Up and Down DP medoids.
+  const std::size_t jitter_tol =
+      static_cast<std::size_t>(std::max(10, pipeline_.Config().max_phase_jitter_samples));
+  auto circular_dist = [&](std::size_t a, std::size_t b) noexcept -> std::size_t {
+    const std::size_t diff = a > b ? a - b : b - a;
+    return std::min(diff, period_samples_ - diff);
+  };
+  std::size_t up_agree = 0U;
+  std::size_t down_agree = 0U;
+  for (std::size_t k = 0U; k < count_k; ++k) {
+    if (circular_dist(up_offsets[k], up_mod) <= jitter_tol) {
+      ++up_agree;
+    }
+    if (circular_dist(down_offsets[k], down_mod) <= jitter_tol) {
+      ++down_agree;
+    }
+  }
+  if (up_agree < 2U || down_agree < 2U || up_agree * 2U < count_k || down_agree * 2U < count_k) {
+    return false;
+  }
+
+  // Require measured Up-to-Down spacing to match configured InterPairSamples().
   const std::size_t down_rel = (down_mod + period_samples_ - up_mod) % period_samples_;
+  const auto expected_inter =
+      static_cast<std::size_t>(std::max(0, pipeline_.Config().InterPairSamples()));
+  const std::size_t inter_tol = std::max<std::size_t>(40U, jitter_tol * 2U);
+  if (circular_dist(down_rel, expected_inter % period_samples_) > inter_tol) {
+    return false;
+  }
+
+  constexpr std::size_t kPreMarginSamples = 200U;
   dp_up_hint_ = static_cast<int>(kPreMarginSamples);
   dp_down_hint_ = static_cast<int>(kPreMarginSamples + down_rel);
 

@@ -60,7 +60,13 @@ std::size_t SonarDspWorker::PushPcm(const float* samples, std::size_t count,
   const std::size_t written = input_ring_->Push(samples, count);
   if (written > 0U) {
     pushed_samples_ += static_cast<std::uint64_t>(written);
-    const PcmTimestampAnchor anchor{pushed_samples_, chunk_end_boottime_ns};
+    std::int64_t adjusted_ts = chunk_end_boottime_ns;
+    if (written < count && sample_rate_hz_ > 0.0) {
+      const auto trim_ns = static_cast<std::int64_t>(
+          std::llround(static_cast<double>(count - written) * 1e9 / sample_rate_hz_));
+      adjusted_ts = chunk_end_boottime_ns > trim_ns ? chunk_end_boottime_ns - trim_ns : 0;
+    }
+    const PcmTimestampAnchor anchor{pushed_samples_, adjusted_ts};
     static_cast<void>(anchor_ring_->Push(&anchor, 1U));
   }
   return written;

@@ -618,10 +618,12 @@ class SonarDspPipeline:
         self.mf = FftMatchedFilter(self.cfg)
         self._stacker = AdaptiveMedianStacker(self.cfg.static_stack_size)
         self._last_v_r_mps: float | None = None
+        self._missed_motion_frames = 0
 
     def reset(self) -> None:
         self._stacker.reset()
         self._last_v_r_mps = None
+        self._missed_motion_frames = 0
 
     def _select_stack_depth(self, v_r_hint_mps: float | None) -> int:
         if v_r_hint_mps is not None and abs(v_r_hint_mps) > self.cfg.motion_vel_threshold_mps:
@@ -834,8 +836,15 @@ class SonarDspPipeline:
         )
         if paired and paired[0].psr >= self.cfg.min_wall_psr:
             self._last_v_r_mps = paired[0].radial_vel_mps
+            self._missed_motion_frames = 0
         elif v_r_hint_mps is not None:
             self._last_v_r_mps = v_r_hint_mps
+            self._missed_motion_frames = 0
+        elif self._last_v_r_mps is not None:
+            self._missed_motion_frames += 1
+            if self._missed_motion_frames >= 3:
+                self._last_v_r_mps = None
+                self._missed_motion_frames = 0
 
         return SonarFrameOutput(
             timestamp_boottime_ns=timestamp_boottime_ns,

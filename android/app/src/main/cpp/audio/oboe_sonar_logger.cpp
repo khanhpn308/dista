@@ -134,17 +134,20 @@ bool OboeSonarLogger::WriteAllFd(int fd, const char* data, std::size_t len) noex
   return true;
 }
 
-void OboeSonarLogger::DrainInputStartupFrames() noexcept {
+std::int64_t OboeSonarLogger::DrainInputStartupFrames() noexcept {
   if (!input_stream_) {
-    return;
+    return 0;
   }
+  std::int64_t drained = 0;
   for (int i = 0; i < kMaxStartupDrainIterations; ++i) {
     const auto res =
         input_stream_->read(rx_scratch_.data(), static_cast<int32_t>(rx_scratch_.size()), 0);
     if (!res || res.value() <= 0) {
       break;
     }
+    drained += static_cast<std::int64_t>(res.value());
   }
+  return drained;
 }
 
 bool OboeSonarLogger::Start(const LoggerConfig& config) {
@@ -318,9 +321,10 @@ bool OboeSonarLogger::Start(const LoggerConfig& config) {
   running_.store(true, std::memory_order_release);
 
   // Start input before output and drain stale startup frames non-blockingly.
+  std::int64_t drained_startup_frames = 0;
   res = input_stream_->requestStart();
   if (res == oboe::Result::OK) {
-    DrainInputStartupFrames();
+    drained_startup_frames = DrainInputStartupFrames();
     res = output_stream_->requestStart();
   }
   if (res != oboe::Result::OK) {
@@ -332,7 +336,8 @@ bool OboeSonarLogger::Start(const LoggerConfig& config) {
   }
 
   try {
-    io_thread_ = std::thread(&OboeSonarLogger::RunIoLoop, this, anchors_fd.Get(), tx_meta_fd.Get());
+    io_thread_ = std::thread(&OboeSonarLogger::RunIoLoop, this, anchors_fd.Get(), tx_meta_fd.Get(),
+                             out_rate, drained_startup_frames);
     static_cast<void>(anchors_fd.Release());
     static_cast<void>(tx_meta_fd.Release());
     worker_guard.armed = false;
@@ -505,13 +510,15 @@ void OboeSonarLogger::onErrorAfterClose(oboe::AudioStream* /*audio_stream*/, obo
 void OboeSonarLogger::SampleHardwareAnchor(std::int32_t& last_xruns_in,
                                            std::int32_t& last_xruns_out,
                                            std::int64_t& last_hw_anchor_frame,
-                                           std::int64_t anchor_interval_frames) noexcept {
+                                           std::int64_t anchor_interval_frames,
+                                           std::int64_t drained_startup_frames) noexcept {
   const std::int64_t captured = total_frames_atomic_.load(std::memory_order_acquire);
   if (last_hw_anchor_frame >= 0 && (captured - last_hw_anchor_frame) < anchor_interval_frames) {
     return;
   }
   AudioAnchor anchor{};
   anchor.frame_idx = captured;
+  anchor.software_frame_idx = captured;
   anchor.ts_source = "clock_gettime_fallback";
   if (input_stream_) {
     // Query hardware timestamp BEFORE reading wall clocks so a genuine capture timestamp
@@ -526,6 +533,8 @@ void OboeSonarLogger::SampleHardwareAnchor(std::int32_t& last_xruns_in,
       if (norm.used_hw_ts) {
         // Pair hardware timestamp strictly with its matching hardware frame position.
         anchor.frame_idx = ts.value().position;
+        // Shift into post-drain rx_ring_ coordinates matching io_samples_pushed origin.
+        anchor.software_frame_idx = ts.value().position - drained_startup_frames;
       }
       anchor.boottime_ns = norm.boottime_ns;
       anchor.ts_source = norm.ts_source;
@@ -553,7 +562,8 @@ void OboeSonarLogger::SampleHardwareAnchor(std::int32_t& last_xruns_in,
   last_hw_anchor_frame = captured;
 }
 
-void OboeSonarLogger::RunIoLoop(int anchors_fd, int tx_meta_fd) noexcept {
+void OboeSonarLogger::RunIoLoop(int anchors_fd, int tx_meta_fd, int sample_rate_hz_int,
+                                std::int64_t drained_startup_frames) noexcept {
   ScopedFd anchors_guard(anchors_fd);
   ScopedFd tx_guard(tx_meta_fd);
 
@@ -570,11 +580,12 @@ void OboeSonarLogger::RunIoLoop(int anchors_fd, int tx_meta_fd) noexcept {
   std::int32_t last_xruns_in = 0;
   std::int32_t last_xruns_out = 0;
   std::int64_t last_hw_anchor_frame = -1;
-  std::int64_t hw_anchor_frame_idx = -1;
+  bool has_hw_anchor = false;
+  std::int64_t anchor_sw_frame_idx = 0;
   std::int64_t hw_anchor_boottime_ns = 0;
   std::int64_t io_samples_pushed = 0;
   const double sample_rate_hz =
-      negotiated_.sample_rate_hz > 0 ? static_cast<double>(negotiated_.sample_rate_hz) : 48000.0;
+      sample_rate_hz_int > 0 ? static_cast<double>(sample_rate_hz_int) : 48000.0;
 
   auto drain_once = [&]() {
     bool did_work = false;
@@ -585,9 +596,9 @@ void OboeSonarLogger::RunIoLoop(int anchors_fd, int tx_meta_fd) noexcept {
         io_samples_pushed += static_cast<std::int64_t>(n);
         if (dsp_worker_) {
           std::int64_t chunk_end_ts_ns = NowBoottimeNs();
-          if (hw_anchor_boottime_ns > 0 && hw_anchor_frame_idx >= 0) {
+          if (has_hw_anchor && hw_anchor_boottime_ns > 0) {
             const double delta_s =
-                static_cast<double>(io_samples_pushed - hw_anchor_frame_idx) / sample_rate_hz;
+                static_cast<double>(io_samples_pushed - anchor_sw_frame_idx) / sample_rate_hz;
             const std::int64_t extrapolated =
                 hw_anchor_boottime_ns + static_cast<std::int64_t>(std::llround(delta_s * 1e9));
             if (extrapolated > 0) {
@@ -603,8 +614,9 @@ void OboeSonarLogger::RunIoLoop(int anchors_fd, int tx_meta_fd) noexcept {
       const std::size_t n = anchor_ring_->Pop(anchor_chunk.data(), anchor_chunk.size());
       for (std::size_t i = 0U; i < n; ++i) {
         const auto& a = anchor_chunk[i];
-        if (a.boottime_ns > 0 && a.frame_idx >= 0) {
-          hw_anchor_frame_idx = a.frame_idx;
+        if (a.boottime_ns > 0) {
+          has_hw_anchor = true;
+          anchor_sw_frame_idx = a.software_frame_idx;
           hw_anchor_boottime_ns = a.boottime_ns;
         }
         const int len =
@@ -640,7 +652,7 @@ void OboeSonarLogger::RunIoLoop(int anchors_fd, int tx_meta_fd) noexcept {
 
   while (running_.load(std::memory_order_acquire)) {
     SampleHardwareAnchor(last_xruns_in, last_xruns_out, last_hw_anchor_frame,
-                         anchor_interval_frames_);
+                         anchor_interval_frames_, drained_startup_frames);
     if (!drain_once()) {
       std::this_thread::sleep_for(std::chrono::milliseconds(5));  // @dista-non-rt
     }
