@@ -221,7 +221,7 @@ def test_adaptive_median_stacking_static_vs_moving() -> None:
     assert out_s.stack_depth_used == 5
     assert any(abs(c.distance_m - 1.40) < 0.01 for c in out_s.candidates)
 
-    # Part B: Moving target (v_r = 0.30 m/s -> ~9.6 cm per 160 ms) -> adaptive M=1 preserves peak.
+    # Part B: Moving away (final_dist increases -> closing v_r = -0.30 m/s) -> adaptive M=1.
     pipe_mov = SonarDspPipeline(cfg)
     out_m = None
     final_dist = 1.0
@@ -235,7 +235,7 @@ def test_adaptive_median_stacking_static_vs_moving() -> None:
         )
         out_m = pipe_mov.process_frame(
             frame_k,
-            v_r_hint_mps=0.30,
+            v_r_hint_mps=-0.30,
             dp_up_hint=200,
             dp_down_hint=dp_down_idx,
             enable_omp=False,
@@ -315,3 +315,27 @@ def test_os_cfar_detect_respects_dp_exclusion_and_nms() -> None:
     cands = os_cfar_detect(env, dp_idx=100, search_lo=172, search_hi=1400, cfg=cfg)
     idxs = [c.sample_idx for c in cands]
     assert idxs == [500, 900]
+
+
+def test_process_recording_multi_hop_zero_drift() -> None:
+    """Regression test for P2 #6: exact valid-mode hop (fft_size - chirp_n + 1) has zero drift."""
+    from dista_research.sonar_dsp import process_recording
+
+    cfg = SonarDspConfig()
+    c_mps = speed_of_sound_mps(cfg.temperature_c)
+    fs = float(cfg.chirp.sample_rate_hz)
+    period_n = cfg.period_samples
+    wall_lag = (2.0 * 1.50 - cfg.speaker_mic_baseline_m) / c_mps * fs
+
+    tx_up, tx_down, _ = _make_pair_frame(cfg, dp_up_idx=200, frame_len=period_n)
+    one_tx = tx_up + tx_down
+    one_period = 0.45 * one_tx + 0.06 * _fractional_shift_fft(one_tx, wall_lag)
+    # 10 periods = 76800 samples (> 5 FFT hops of 14465 samples).
+    stream = np.tile(one_period, 10).astype(np.float32)
+
+    outs = process_recording(stream, cfg, enable_omp=False)
+    assert len(outs) >= 8
+    last = outs[-1]
+    assert last.dp_up is not None
+    assert last.dp_down is not None
+    assert any(abs(c.distance_m - 1.50) < 0.015 for c in last.candidates)

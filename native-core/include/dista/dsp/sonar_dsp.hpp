@@ -68,6 +68,7 @@ struct PeakCandidate {
 struct PairedCandidate {
   double tau_echo_s = 0.0;
   double distance_m = 0.0;
+  // Closing/approaching speed positive: v_r = -d_perp_dot = +n^T v_k.
   double radial_vel_mps = 0.0;
   double psr_up = 0.0;
   double psr_down = 0.0;
@@ -223,11 +224,28 @@ class SonarStreamProcessor {
                            bool enable_omp = true) noexcept;
 
  private:
+  [[nodiscard]] bool AcquirePhaseAndDrain() noexcept;
+  std::size_t PushAlignedSamples(const float* samples, std::size_t count,
+                                 std::int64_t latest_boottime_ns,
+                                 dista::rt::SpscRingBuffer<SonarFrameOutput>& out_ring,
+                                 std::optional<double> v_r_hint_mps, bool enable_omp) noexcept;
+
   SonarDspPipeline pipeline_;
   std::size_t frame_len_ = 0U;
   std::size_t period_samples_ = 0U;
+  std::size_t acq_target_len_ = 0U;
+  std::size_t acq_fill_ = 0U;
   std::size_t fill_ = 0U;
+  bool phase_acquired_ = false;
+  int dp_up_hint_ = 200;
+  int dp_down_hint_ = 200;
+  std::int64_t last_emitted_ts_ns_ = 0;
   std::vector<float> rolling_buf_;
+  std::vector<float> acq_buf_;
+  std::vector<std::complex<float>> acq_cmf_;
+  std::vector<double> acq_env_;
+  std::vector<double> probe_up_;
+  std::vector<double> probe_down_;
   bool initialized_ = false;
 };
 

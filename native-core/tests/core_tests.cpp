@@ -465,14 +465,77 @@ TEST(SonarDspTest, PipelineProcessFrameTriggersZeroAllocOmpOnBroadenedPeak) {
   ASSERT_TRUE(out.is_unclipped);
   ASSERT_GE(out.num_candidates, 1U);
 
-  bool any_near_pair = false;
+  bool found_d1 = false;
+  bool found_d2 = false;
+  bool any_omp_refined = false;
   for (std::size_t i = 0; i < out.num_candidates; ++i) {
-    if (std::fabs(out.candidates[i].distance_m - d1_m) < 0.04 ||
-        std::fabs(out.candidates[i].distance_m - d2_m) < 0.04 || out.candidates[i].omp_refined) {
-      any_near_pair = true;
+    if (out.candidates[i].omp_refined) {
+      any_omp_refined = true;
+    }
+    if (std::fabs(out.candidates[i].distance_m - d1_m) < 0.03) {
+      found_d1 = true;
+    }
+    if (std::fabs(out.candidates[i].distance_m - d2_m) < 0.03) {
+      found_d2 = true;
     }
   }
-  EXPECT_TRUE(any_near_pair);
+  EXPECT_TRUE(any_omp_refined || (found_d1 && found_d2));
+  EXPECT_TRUE(found_d1 || found_d2);
+}
+
+TEST(SonarDspTest, StreamProcessorLocksOntoArbitraryStartupPhases) {
+  dista::dsp::SonarDspConfig cfg;
+  const auto period_n = static_cast<std::size_t>(cfg.PeriodSamples());
+  const double c_mps = dista::dsp::SpeedOfSoundMps(cfg.temperature_c);
+  const double fs = static_cast<double>(cfg.chirp.sample_rate_hz);
+  const double wall_lag = (2.0 * 1.50 - cfg.speaker_mic_baseline_m) / c_mps * fs;
+
+  // Sweep phases covering the old failing regions: [0,100), [2773,3940), [4500,6600), [6613,7680).
+  const std::array<std::size_t, 6U> phases = {20U, 200U, 3200U, 3900U, 5200U, 7100U};
+  for (const std::size_t phase : phases) {
+    const auto one_period_tx = MakePairFrame(cfg, 0U, period_n);
+    const auto one_period_echo = AddShiftedEcho(one_period_tx, wall_lag, 0.06F);
+    std::vector<float> one_period(period_n, 0.0F);
+    for (std::size_t i = 0; i < period_n; ++i) {
+      one_period[i] = 0.45F * one_period_tx[i] + one_period_echo[i];
+    }
+
+    constexpr std::size_t kNumPeriods = 9U;
+    std::vector<float> stream(kNumPeriods * period_n, 0.0F);
+    for (std::size_t p = 0; p < kNumPeriods; ++p) {
+      for (std::size_t i = 0; i < period_n; ++i) {
+        const std::size_t dst = p * period_n + i;
+        const std::size_t src = (i + phase) % period_n;
+        stream[dst] = one_period[src];
+      }
+    }
+
+    dista::dsp::SonarStreamProcessor proc(cfg);
+    ASSERT_TRUE(proc.IsInitialized());
+    dista::rt::SpscRingBuffer<dista::dsp::SonarFrameOutput> out_ring(32U);
+    constexpr std::size_t kChunk = 192U;
+    std::int64_t ts_ns = 1000000000LL;
+    std::size_t emitted = 0U;
+    for (std::size_t off = 0; off < stream.size(); off += kChunk) {
+      const std::size_t n = std::min(kChunk, stream.size() - off);
+      ts_ns += static_cast<std::int64_t>(std::llround(static_cast<double>(n) * 1e9 / fs));
+      emitted += proc.PushPcmChunk(stream.data() + static_cast<std::ptrdiff_t>(off), n, ts_ns,
+                                   out_ring, std::nullopt, false);
+    }
+    ASSERT_GE(emitted, 3U) << "phase=" << phase;
+    std::array<dista::dsp::SonarFrameOutput, 16U> outputs{};
+    const std::size_t popped = out_ring.Pop(outputs.data(), outputs.size());
+    ASSERT_EQ(popped, emitted);
+    const auto& last = outputs[popped - 1U];
+    EXPECT_TRUE(last.has_dp_up && last.has_dp_down) << "phase=" << phase;
+    bool found_wall = false;
+    for (std::size_t i = 0; i < last.num_candidates; ++i) {
+      if (std::fabs(last.candidates[i].distance_m - 1.50) < 0.015) {
+        found_wall = true;
+      }
+    }
+    EXPECT_TRUE(found_wall) << "phase=" << phase << " failed to detect 1.50 m wall";
+  }
 }
 
 TEST(SonarDspTest, StreamProcessorEmitsPeriodicOutputsToSpscRing) {
@@ -492,7 +555,7 @@ TEST(SonarDspTest, StreamProcessorEmitsPeriodicOutputsToSpscRing) {
     one_period[i] = 0.45F * one_period_tx[i] + one_period_echo[i];
   }
 
-  constexpr std::size_t kNumPeriods = 6U;
+  constexpr std::size_t kNumPeriods = 9U;
   std::vector<float> stream(kNumPeriods * period_n, 0.0F);
   for (std::size_t p = 0; p < kNumPeriods; ++p) {
     std::copy_n(one_period.data(), period_n,

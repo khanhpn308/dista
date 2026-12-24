@@ -180,8 +180,10 @@ class SonarDspConfig:
             raise ValueError("period_s must be finite and positive")
         if not _is_power_of_two(self.fft_size):
             raise ValueError("fft_size must be a positive power of two")
-        if self.fft_size < self.chirp.num_samples * 2:
-            raise ValueError("fft_size must accommodate linear convolution of chirp")
+        if self.fft_size < self.chirp.num_samples * 3:
+            raise ValueError(
+                "fft_size must be >= 3 * chirp.num_samples for autocorrelation template"
+            )
         if not np.isfinite(self.temperature_c):
             raise ValueError("temperature_c must be finite")
         if not np.isfinite(self.speaker_mic_baseline_m) or self.speaker_mic_baseline_m < 0.0:

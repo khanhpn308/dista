@@ -601,6 +601,7 @@ std::size_t ComplexOmpResolveInto(const std::complex<float>* complex_mf, std::si
     }
 
     if (!solve_support(selected.data(), sel_count, alphas)) {
+      --sel_count;
       break;
     }
     double res_sq = 0.0;
@@ -748,8 +749,12 @@ int SonarDspConfig::InterPairSamples() const {
 }
 
 bool SonarDspConfig::IsValid() const {
+  const double omp_grid_ratio =
+      (std::isfinite(omp_grid_step_samples) && omp_grid_step_samples > 0.0)
+          ? (2.0 * static_cast<double>(omp_grid_half_samples) / omp_grid_step_samples)
+          : std::numeric_limits<double>::infinity();
   return chirp.IsValid() && std::isfinite(period_s) && period_s > 0.0 && IsPowerOfTwo(fft_size) &&
-         fft_size >= static_cast<std::size_t>(chirp.NumSamples()) * 2U &&
+         fft_size >= static_cast<std::size_t>(chirp.NumSamples()) * 3U &&
          std::isfinite(temperature_c) && std::isfinite(speaker_mic_baseline_m) &&
          speaker_mic_baseline_m >= 0.0 && std::isfinite(clip_threshold_ratio) &&
          clip_threshold_ratio > 0.0 && clip_threshold_ratio <= 1.0 &&
@@ -761,16 +766,17 @@ bool SonarDspConfig::IsValid() const {
          static_stack_size <= kMaxStackDepth && motion_stack_size >= 1U &&
          motion_stack_size <= static_stack_size && std::isfinite(motion_vel_threshold_mps) &&
          motion_vel_threshold_mps >= 0.0 && max_phase_jitter_samples >= 0 && cfar_ref_half >= 8U &&
-         cfar_rank_ratio > 0.0 && cfar_rank_ratio < 1.0 && std::isfinite(cfar_alpha) &&
-         cfar_alpha > 0.0 && nms_radius_samples >= 1U && max_candidates >= 1U &&
+         cfar_ref_half <= (kMaxCfarRefWindow - 4U) / 2U && cfar_rank_ratio > 0.0 &&
+         cfar_rank_ratio < 1.0 && std::isfinite(cfar_alpha) && cfar_alpha > 0.0 &&
+         nms_radius_samples >= 1U && max_candidates >= 1U &&
          max_candidates <= kMaxSonarCandidates && psr_ref_samples >= 8U &&
          std::isfinite(min_wall_psr) && min_wall_psr > 0.0 && std::isfinite(max_pair_lag_diff_s) &&
          max_pair_lag_diff_s > 0.0 && std::isfinite(max_pair_amp_ratio) &&
          max_pair_amp_ratio >= 1.0 && std::isfinite(omp_fwhm_trigger_ratio) &&
          omp_fwhm_trigger_ratio > 1.0 && omp_max_paths >= 1U && omp_max_paths <= kMaxOmpPaths &&
          omp_residual_tol > 0.0 && omp_residual_tol < 1.0 && omp_gate_half_samples >= 4U &&
-         omp_grid_half_samples >= 1U && std::isfinite(omp_grid_step_samples) &&
-         omp_grid_step_samples > 0.0;
+         omp_grid_half_samples >= 1U && std::isfinite(omp_grid_ratio) &&
+         omp_grid_ratio + 1.0 <= static_cast<double>(kMaxOmpGridCount);
 }
 
 double SpeedOfSoundMps(double temperature_c) noexcept {
@@ -997,8 +1003,11 @@ struct FftMatchedFilter::Impl {
       const std::size_t valid_len = padded.size() - chirp_len + 1U;
       out_ac.resize(valid_len);
       std::vector<double> env(valid_len, 0.0);
-      CorrelateInto(padded.data(), padded.size(), is_up, out_ac.data(), env.data(), valid_len,
-                    false);
+      const std::size_t ac_len = CorrelateInto(padded.data(), padded.size(), is_up, out_ac.data(),
+                                               env.data(), valid_len, false);
+      if (ac_len != valid_len) {
+        return false;
+      }
       std::size_t peak_i = 0U;
       for (std::size_t i = 1U; i < valid_len; ++i) {
         if (env[i] > env[peak_i]) {
@@ -1013,10 +1022,13 @@ struct FftMatchedFilter::Impl {
       if (out_fwhm != nullptr) {
         *out_fwhm = MeasurePeakFwhm(env.data(), valid_len, peak_i);
       }
+      return true;
     };
 
-    build_autocorr(up_ref, true, auto_corr_up, auto_corr_up_center, &ref_fwhm_samples);
-    build_autocorr(down_ref, false, auto_corr_down, auto_corr_down_center, nullptr);
+    if (!build_autocorr(up_ref, true, auto_corr_up, auto_corr_up_center, &ref_fwhm_samples) ||
+        !build_autocorr(down_ref, false, auto_corr_down, auto_corr_down_center, nullptr)) {
+      initialized = false;
+    }
   }
 
   std::size_t CorrelateInto(const float* rx_samples, std::size_t count, bool is_up,
@@ -1090,16 +1102,18 @@ double FftMatchedFilter::ReferenceFwhmSamples() const noexcept {
   return impl_ ? impl_->ref_fwhm_samples : 0.0;
 }
 const std::vector<std::complex<float>>& FftMatchedFilter::AutoCorrUp() const noexcept {
-  return impl_->auto_corr_up;
+  static const std::vector<std::complex<float>> kEmpty;
+  return impl_ ? impl_->auto_corr_up : kEmpty;
 }
 std::size_t FftMatchedFilter::AutoCorrUpCenter() const noexcept {
-  return impl_->auto_corr_up_center;
+  return impl_ ? impl_->auto_corr_up_center : 0U;
 }
 const std::vector<std::complex<float>>& FftMatchedFilter::AutoCorrDown() const noexcept {
-  return impl_->auto_corr_down;
+  static const std::vector<std::complex<float>> kEmpty;
+  return impl_ ? impl_->auto_corr_down : kEmpty;
 }
 std::size_t FftMatchedFilter::AutoCorrDownCenter() const noexcept {
-  return impl_->auto_corr_down_center;
+  return impl_ ? impl_->auto_corr_down_center : 0U;
 }
 
 std::size_t FftMatchedFilter::CorrelateAnalyticInto(const float* rx_samples, std::size_t count,
@@ -1145,6 +1159,7 @@ struct SonarDspPipeline::Impl {
   std::size_t hist_head = 0U;
   std::size_t hist_count = 0U;
   std::optional<double> last_v_r_mps;
+  std::size_t missed_motion_frames = 0U;
 
   explicit Impl(const SonarDspConfig& c) : cfg(c), mf(c) {
     if (!mf.IsInitialized()) {
@@ -1201,6 +1216,7 @@ struct SonarDspPipeline::Impl {
     hist_head = 0U;
     hist_count = 0U;
     last_v_r_mps.reset();
+    missed_motion_frames = 0U;
   }
 
   std::size_t SelectStackDepth(std::optional<double> v_r_hint) const noexcept {
@@ -1235,7 +1251,8 @@ bool SonarDspPipeline::IsInitialized() const noexcept {
   return impl_ && impl_->initialized;
 }
 const SonarDspConfig& SonarDspPipeline::Config() const noexcept {
-  return impl_->cfg;
+  static const SonarDspConfig kDefaultCfg{};
+  return impl_ ? impl_->cfg : kDefaultCfg;
 }
 const FftMatchedFilter& SonarDspPipeline::MatchedFilter() const noexcept {
   return impl_->mf;
@@ -1475,11 +1492,50 @@ SonarFrameOutput SonarDspPipeline::ProcessFrame(
 
   if (out.num_candidates > 0U && out.candidates[0].psr >= impl_->cfg.min_wall_psr) {
     impl_->last_v_r_mps = out.candidates[0].radial_vel_mps;
+    impl_->missed_motion_frames = 0U;
   } else if (v_r_hint_mps.has_value()) {
     impl_->last_v_r_mps = v_r_hint_mps;
+    impl_->missed_motion_frames = 0U;
+  } else if (impl_->last_v_r_mps.has_value()) {
+    // Decay latched motion state after 3 consecutive low-PSR frames so stacking recovers.
+    if (++impl_->missed_motion_frames >= 3U) {
+      impl_->last_v_r_mps.reset();
+      impl_->missed_motion_frames = 0U;
+    }
   }
   return out;
 }
+
+namespace {
+
+std::size_t CircularMedoid(const std::size_t* offsets, std::size_t count,
+                           std::size_t period_samples) noexcept {
+  const std::size_t half = period_samples / 2U;
+  std::size_t best_val = offsets[0];
+  std::uint64_t best_cost = std::numeric_limits<std::uint64_t>::max();
+  for (std::size_t i = 0U; i < count; ++i) {
+    const auto c = static_cast<long long>(offsets[i]);
+    std::uint64_t cost = 0U;
+    for (std::size_t j = 0U; j < count; ++j) {
+      const auto o = static_cast<long long>(offsets[j]);
+      const auto p = static_cast<long long>(period_samples);
+      const auto h = static_cast<long long>(half);
+      long long wrapped = ((o - c + h) % p);
+      if (wrapped < 0) {
+        wrapped += p;
+      }
+      wrapped -= h;
+      cost += static_cast<std::uint64_t>(wrapped < 0 ? -wrapped : wrapped);
+    }
+    if (cost < best_cost) {
+      best_cost = cost;
+      best_val = offsets[i];
+    }
+  }
+  return best_val;
+}
+
+}  // namespace
 
 SonarStreamProcessor::SonarStreamProcessor(const SonarDspConfig& cfg) : pipeline_(cfg) {
   if (!pipeline_.IsInitialized()) {
@@ -1492,12 +1548,24 @@ SonarStreamProcessor::SonarStreamProcessor(const SonarDspConfig& cfg) : pipeline
   period_samples_ = static_cast<std::size_t>(period_i);
   const std::size_t chirp_len = pipeline_.MatchedFilter().ChirpLen();
   constexpr std::size_t kPreMarginSamples = 200U;
+  constexpr std::size_t kAcqPeriods = 4U;
   frame_len_ = std::min(cfg.fft_size, period_samples_ + chirp_len + 2U * kPreMarginSamples);
   if (period_samples_ > frame_len_) {
     return;
   }
+  acq_target_len_ = kAcqPeriods * period_samples_ + chirp_len;
   rolling_buf_.assign(frame_len_, 0.0F);
+  acq_buf_.assign(acq_target_len_, 0.0F);
+  acq_cmf_.assign(cfg.fft_size, {0.0F, 0.0F});
+  acq_env_.assign(cfg.fft_size, 0.0);
+  probe_up_.assign(acq_target_len_, 0.0);
+  probe_down_.assign(acq_target_len_, 0.0);
+  dp_up_hint_ = static_cast<int>(kPreMarginSamples);
+  dp_down_hint_ = static_cast<int>(kPreMarginSamples);
   fill_ = 0U;
+  acq_fill_ = 0U;
+  phase_acquired_ = false;
+  last_emitted_ts_ns_ = 0;
   initialized_ = true;
 }
 
@@ -1517,16 +1585,114 @@ std::size_t SonarStreamProcessor::PeriodSamples() const noexcept {
 
 void SonarStreamProcessor::Reset() noexcept {
   fill_ = 0U;
+  acq_fill_ = 0U;
+  phase_acquired_ = false;
+  last_emitted_ts_ns_ = 0;
   pipeline_.Reset();
 }
 
-std::size_t SonarStreamProcessor::PushPcmChunk(
+bool SonarStreamProcessor::AcquirePhaseAndDrain() noexcept {
+  const std::size_t fft_size = pipeline_.Config().fft_size;
+  const std::size_t chirp_len = pipeline_.MatchedFilter().ChirpLen();
+  if (acq_fill_ < period_samples_ + chirp_len || fft_size <= chirp_len) {
+    return false;
+  }
+  // Exact non-overlapping valid-mode hop matching Python process_recording() (P2 #6).
+  const std::size_t hop = fft_size - chirp_len + 1U;
+  std::size_t probe_up_len = 0U;
+  std::size_t probe_down_len = 0U;
+  std::size_t pos = 0U;
+
+  auto& mf = const_cast<FftMatchedFilter&>(pipeline_.MatchedFilter());
+  while (pos + chirp_len <= acq_fill_) {
+    const std::size_t end = std::min(acq_fill_, pos + fft_size);
+    const std::size_t chunk_len = end - pos;
+    const std::size_t n_u =
+        mf.CorrelateAnalyticInto(acq_buf_.data() + static_cast<std::ptrdiff_t>(pos), chunk_len,
+                                 true, acq_cmf_.data(), acq_env_.data(), acq_env_.size());
+    const std::size_t copy_u = std::min(n_u, probe_up_.size() - probe_up_len);
+    std::copy_n(acq_env_.data(), copy_u,
+                probe_up_.data() + static_cast<std::ptrdiff_t>(probe_up_len));
+    probe_up_len += copy_u;
+
+    const std::size_t n_d =
+        mf.CorrelateAnalyticInto(acq_buf_.data() + static_cast<std::ptrdiff_t>(pos), chunk_len,
+                                 false, acq_cmf_.data(), acq_env_.data(), acq_env_.size());
+    const std::size_t copy_d = std::min(n_d, probe_down_.size() - probe_down_len);
+    std::copy_n(acq_env_.data(), copy_d,
+                probe_down_.data() + static_cast<std::ptrdiff_t>(probe_down_len));
+    probe_down_len += copy_d;
+
+    if (end >= acq_fill_) {
+      break;
+    }
+    pos += hop;
+  }
+
+  const std::size_t num_periods = std::min(probe_up_len, probe_down_len) / period_samples_;
+  if (num_periods < 2U) {
+    return false;
+  }
+
+  constexpr std::size_t kMaxAcqPeriods = 16U;
+  std::array<std::size_t, kMaxAcqPeriods> up_offsets{};
+  std::array<std::size_t, kMaxAcqPeriods> down_offsets{};
+  const std::size_t start_k = num_periods >= 3U ? 1U : 0U;
+  std::size_t count_k = 0U;
+  for (std::size_t k = start_k; k < num_periods && count_k < kMaxAcqPeriods; ++k) {
+    const std::size_t base = k * period_samples_;
+    std::size_t best_u = 0U;
+    std::size_t best_d = 0U;
+    for (std::size_t i = 1U; i < period_samples_; ++i) {
+      if (probe_up_[base + i] > probe_up_[base + best_u]) {
+        best_u = i;
+      }
+      if (probe_down_[base + i] > probe_down_[base + best_d]) {
+        best_d = i;
+      }
+    }
+    up_offsets[count_k] = best_u;
+    down_offsets[count_k] = best_d;
+    ++count_k;
+  }
+  if (count_k == 0U) {
+    return false;
+  }
+
+  const std::size_t up_mod = CircularMedoid(up_offsets.data(), count_k, period_samples_);
+  const std::size_t down_mod = CircularMedoid(down_offsets.data(), count_k, period_samples_);
+  constexpr std::size_t kPreMarginSamples = 200U;
+  const std::size_t down_rel = (down_mod + period_samples_ - up_mod) % period_samples_;
+  dp_up_hint_ = static_cast<int>(kPreMarginSamples);
+  dp_down_hint_ = static_cast<int>(kPreMarginSamples + down_rel);
+
+  // Align acq_buf_ so Up DP lands at kPreMarginSamples inside rolling_buf_ (guarantees Up(k)
+  // and Down(k) stay in the same period frame for 100% of startup phases).
+  std::size_t align_start = 0U;
+  if (up_mod >= kPreMarginSamples) {
+    align_start = up_mod - kPreMarginSamples;
+  } else {
+    align_start = up_mod + period_samples_ - kPreMarginSamples;
+  }
+  if (align_start >= acq_fill_) {
+    return false;
+  }
+
+  phase_acquired_ = true;
+  fill_ = 0U;
+  const std::size_t rem = acq_fill_ - align_start;
+  if (align_start > 0U && rem > 0U) {
+    std::memmove(acq_buf_.data(), acq_buf_.data() + static_cast<std::ptrdiff_t>(align_start),
+                 rem * sizeof(float));
+  }
+  acq_fill_ = rem;
+  return true;
+}
+
+std::size_t SonarStreamProcessor::PushAlignedSamples(
     const float* samples, std::size_t count, std::int64_t latest_boottime_ns,
     dista::rt::SpscRingBuffer<SonarFrameOutput>& out_ring, std::optional<double> v_r_hint_mps,
     bool enable_omp) noexcept {
-  if (!initialized_ || samples == nullptr || count == 0U) {
-    return 0U;
-  }
   const double sr = static_cast<double>(pipeline_.Config().chirp.sample_rate_hz);
   std::size_t emitted = 0U;
   std::size_t offset = 0U;
@@ -1543,12 +1709,15 @@ std::size_t SonarStreamProcessor::PushPcmChunk(
       const std::size_t remaining_after = count - offset;
       const auto delta_ns =
           static_cast<std::int64_t>(std::llround(static_cast<double>(remaining_after) * 1e9 / sr));
-      const std::int64_t frame_ts_ns =
-          latest_boottime_ns > delta_ns ? latest_boottime_ns - delta_ns : 0;
+      std::int64_t frame_ts_ns = latest_boottime_ns > delta_ns ? latest_boottime_ns - delta_ns : 0;
+      if (last_emitted_ts_ns_ > 0 && frame_ts_ns <= last_emitted_ts_ns_) {
+        frame_ts_ns = last_emitted_ts_ns_ + 1;
+      }
+      last_emitted_ts_ns_ = frame_ts_ns;
 
       const SonarFrameOutput frame =
           pipeline_.ProcessFrame(rolling_buf_.data(), frame_len_, frame_ts_ns, v_r_hint_mps,
-                                 std::nullopt, std::nullopt, enable_omp);
+                                 dp_up_hint_, dp_down_hint_, enable_omp);
       static_cast<void>(out_ring.Push(&frame, 1U));
       ++emitted;
 
@@ -1560,6 +1729,58 @@ std::size_t SonarStreamProcessor::PushPcmChunk(
       }
       fill_ = keep;
     }
+  }
+  return emitted;
+}
+
+std::size_t SonarStreamProcessor::PushPcmChunk(
+    const float* samples, std::size_t count, std::int64_t latest_boottime_ns,
+    dista::rt::SpscRingBuffer<SonarFrameOutput>& out_ring, std::optional<double> v_r_hint_mps,
+    bool enable_omp) noexcept {
+  if (!initialized_ || samples == nullptr || count == 0U) {
+    return 0U;
+  }
+  if (phase_acquired_) {
+    return PushAlignedSamples(samples, count, latest_boottime_ns, out_ring, v_r_hint_mps,
+                              enable_omp);
+  }
+
+  std::size_t emitted = 0U;
+  std::size_t offset = 0U;
+  const double sr = static_cast<double>(pipeline_.Config().chirp.sample_rate_hz);
+  while (offset < count && !phase_acquired_) {
+    const std::size_t space = acq_target_len_ - acq_fill_;
+    const std::size_t copy_n = std::min(space, count - offset);
+    std::copy_n(samples + static_cast<std::ptrdiff_t>(offset), copy_n,
+                acq_buf_.data() + static_cast<std::ptrdiff_t>(acq_fill_));
+    acq_fill_ += copy_n;
+    offset += copy_n;
+
+    if (acq_fill_ == acq_target_len_) {
+      if (AcquirePhaseAndDrain()) {
+        const std::size_t remaining_after = count - offset;
+        const auto delta_ns = static_cast<std::int64_t>(
+            std::llround(static_cast<double>(remaining_after) * 1e9 / sr));
+        const std::int64_t acq_end_ts_ns =
+            latest_boottime_ns > delta_ns ? latest_boottime_ns - delta_ns : 0;
+        if (acq_fill_ > 0U) {
+          emitted += PushAlignedSamples(acq_buf_.data(), acq_fill_, acq_end_ts_ns, out_ring,
+                                        v_r_hint_mps, enable_omp);
+          acq_fill_ = 0U;
+        }
+      } else {
+        // Shift half the acquisition window to re-probe if startup contained only silence.
+        const std::size_t keep = acq_target_len_ / 2U;
+        std::memmove(acq_buf_.data(),
+                     acq_buf_.data() + static_cast<std::ptrdiff_t>(acq_fill_ - keep),
+                     keep * sizeof(float));
+        acq_fill_ = keep;
+      }
+    }
+  }
+  if (phase_acquired_ && offset < count) {
+    emitted += PushAlignedSamples(samples + static_cast<std::ptrdiff_t>(offset), count - offset,
+                                  latest_boottime_ns, out_ring, v_r_hint_mps, enable_omp);
   }
   return emitted;
 }

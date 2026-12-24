@@ -45,7 +45,10 @@ class PeakCandidate:
 
 @dataclass(frozen=True)
 class PairedCandidate:
-    """Doppler-cancelled Up-Down echo candidate exported to Module C (SWF)."""
+    """Doppler-cancelled Up-Down echo candidate exported to Module C (SWF).
+
+    Convention: radial_vel_mps > 0 indicates closing/approaching target (v_r = -d_perp_dot).
+    """
 
     tau_echo_s: float
     distance_m: float
@@ -865,7 +868,8 @@ def process_recording(
         return []
 
     # Locate Up/Down DP modulo period_n using multi-period FFT probe (immune to startup silence).
-    hop = eff_cfg.fft_size - chirp_n
+    # valid-mode output has (end - pos) - chirp_n + 1 samples, so exact non-overlapping hop is +1.
+    hop = eff_cfg.fft_size - chirp_n + 1
     max_probe_len = min(rx_signal.size, period_n * 10 + chirp_n)
     up_chunks: list[Float64Array] = []
     down_chunks: list[Float64Array] = []

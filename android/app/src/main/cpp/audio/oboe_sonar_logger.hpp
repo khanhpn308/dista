@@ -41,9 +41,10 @@ struct LoggerConfig {
   double amplitude = 0.8;
   int input_device_id = 0;
   int output_device_id = 0;
-  int wav_fd = -1;      // Owned (dup'd) fd; closed by WavWriter or error cleanup.
-  int anchors_fd = -1;  // Owned (dup'd) fd; closed by I/O thread or error cleanup.
-  int tx_meta_fd = -1;  // Owned (dup'd) fd; closed by I/O thread or error cleanup.
+  bool enable_realtime_dsp = false;  // Opt-in for Stage 4 consumer of SonarDspWorker outputs.
+  int wav_fd = -1;                   // Owned (dup'd) fd; closed by WavWriter or error cleanup.
+  int anchors_fd = -1;               // Owned (dup'd) fd; closed by I/O thread or error cleanup.
+  int tx_meta_fd = -1;               // Owned (dup'd) fd; closed by I/O thread or error cleanup.
 };
 
 struct AudioAnchor {
@@ -79,6 +80,8 @@ struct NegotiatedAudioInfo {
   std::string input_preset_name;
   std::int64_t frames_captured = 0;
   std::uint64_t dropped_samples = 0;
+  std::uint64_t dsp_dropped_in = 0;
+  std::uint64_t dsp_dropped_out = 0;
   bool clipped = false;
   std::string backend_name;
   std::string last_error;
