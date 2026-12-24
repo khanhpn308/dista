@@ -477,9 +477,6 @@ bool DecomposeHomographyMalisVargas(const Eigen::Matrix3d& homography,
     u_mat.col(2) *= -1.0;
     v_mat.col(2) *= -1.0;
   }
-  if (v_mat.determinant() < 0.0) {
-    v_mat.col(2) *= -1.0;
-  }
 
   const double denom = d1 * d1 - d3 * d3;
   const double x1 = std::sqrt(std::max(d1 * d1 - 1.0, 0.0) / denom);

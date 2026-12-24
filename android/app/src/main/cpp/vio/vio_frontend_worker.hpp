@@ -1,5 +1,6 @@
 #pragma once
 
+#include <array>
 #include <atomic>
 #include <condition_variable>
 #include <cstddef>
@@ -7,6 +8,7 @@
 #include <mutex>
 #include <string>
 #include <thread>
+#include <type_traits>
 #include <vector>
 
 #include "dista/rt/spsc_ring_buffer.hpp"
@@ -19,8 +21,48 @@ inline constexpr std::size_t kLumaRingSlots = 4U;
 inline constexpr std::size_t kImuRingCapacity = 4096U;
 inline constexpr std::size_t kOutputRingCapacity = 32U;
 inline constexpr std::size_t kMaxImuSamplesPerStream = 1024U;
+inline constexpr std::size_t kMaxOutputFeatures = 128U;
 inline constexpr int kDefaultWidthPx = 640;
 inline constexpr int kDefaultHeightPx = 480;
+
+struct FixedVisualFactor {
+  std::int64_t track_id = 0;
+  std::array<double, 2> u_bar_i{};
+  std::array<double, 2> u_bar_j{};
+  double lambda_min = 0.0;
+  std::array<double, 4> covariance_2x2{};
+};
+
+// Fixed-capacity, trivially copyable keyframe output for zero-alloc noexcept SPSC transport.
+struct FixedKeyframeOutput {
+  std::int64_t frame_id = 0;
+  std::int64_t t_boottime_ns = 0;
+  bool is_keyframe = false;
+  bool has_imu_preint = false;
+  bool imu_valid = false;
+  int imu_num_steps = 0;
+  double dt_ij_s = 0.0;
+  std::array<double, 9> delta_r{};
+  std::array<double, 3> delta_v_m_s{};
+  std::array<double, 3> delta_p_m{};
+  std::array<double, 225> covariance_15x15{};
+  std::array<double, 3> bg_bar_rad_s{};
+  std::array<double, 3> ba_bar_m_s2{};
+  bool has_flow = false;
+  double expansion_rate_s_inv = 0.0;
+  double z_dot_over_z_s_inv = 0.0;
+  double median_derotated_parallax_px = 0.0;
+  double inlier_ratio_ransac = 1.0;
+  double inlier_ratio_model = 1.0;
+  int plane_switch_fail_count = 0;
+  bool plane_switch_detected = false;
+  int num_valid_tracks = 0;
+  std::size_t visual_factor_count = 0U;
+  std::array<FixedVisualFactor, kMaxOutputFeatures> visual_factors{};
+};
+
+static_assert(std::is_trivially_copyable_v<FixedKeyframeOutput>,
+              "FixedKeyframeOutput must be trivially copyable for noexcept SPSC ring");
 
 struct VioWorkerStatus {
   bool running = false;
@@ -70,7 +112,7 @@ class VioFrontendWorker {
                                    double z);
 
   // Pops up to max_count keyframe outputs from the 32-slot SPSC output ring.
-  std::size_t PopKeyframeOutputs(dista::vio::FrontendFrameOutput* out, std::size_t max_count);
+  std::size_t PopKeyframeOutputs(FixedKeyframeOutput* out, std::size_t max_count);
 
   [[nodiscard]] VioWorkerStatus GetStatus() const;
 
@@ -109,6 +151,7 @@ class VioFrontendWorker {
   std::vector<dista::vio::RawImuSample> gyro_buffer_;
   std::vector<dista::vio::RawImuSample> acc_buffer_;
   dista::vio::FrontendFrameOutput frame_out_{};
+  FixedKeyframeOutput fixed_keyframe_out_{};
   dista::vio::VioFrontend frontend_{};
 
   // Per-sensor monotonic timestamps for IMU ingress.
@@ -120,7 +163,7 @@ class VioFrontendWorker {
 
   // Lock-free SPSC rings for IMU ingress and keyframe outputs.
   dista::rt::SpscRingBuffer<dista::vio::RawImuSample> imu_ring_;
-  dista::rt::SpscRingBuffer<dista::vio::FrontendFrameOutput> output_ring_;
+  dista::rt::SpscRingBuffer<FixedKeyframeOutput> output_ring_;
 
   // Thread-safe atomic telemetry counters.
   std::atomic<std::uint64_t> frames_pushed_{0U};

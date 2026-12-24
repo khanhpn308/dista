@@ -122,6 +122,9 @@ class VioFrontend {
   [[nodiscard]] std::int64_t KeyframeFrameId() const {
     return kf_frame_id_;
   }
+  [[nodiscard]] std::int64_t KeyframeTimestampNs() const noexcept {
+    return kf_t_ns_;
+  }
 
   [[nodiscard]] bool ProcessFrame(std::int64_t frame_id, std::int64_t t_boottime_ns,
                                   const std::uint8_t* luma_u8,

@@ -878,4 +878,87 @@ TEST(ModuleBFrontendTest, InitPlaneSwitchAndNanGuards) {
   EXPECT_TRUE(out.has_flow);
 }
 
+TEST(ModuleBTest, VioFrontendMultiframeKeyframesWithImuPruning) {
+  dista::vio::VioFrontendConfig cfg;
+  cfg.camera.output_width_px = 128;
+  cfg.camera.output_height_px = 96;
+  cfg.camera.pre_correction_active_array_size_px = {128, 96};
+  cfg.camera.has_lens_intrinsic_calibration = true;
+  cfg.camera.lens_intrinsic_calibration = {120.0, 120.0, 64.0, 48.0, 0.0};
+  cfg.klt.border_margin_px = 16;
+
+  dista::vio::VioFrontend fe;
+  ASSERT_TRUE(fe.Init(cfg, 0U, 256U));
+
+  constexpr std::int64_t kT0Ns = 1000000000LL;
+  constexpr std::int64_t kFrameDtNs = 33000000LL;
+  constexpr int kNumFrames = 12;
+  constexpr std::int64_t kTEndNs = kT0Ns + kNumFrames * kFrameDtNs;
+
+  std::vector<dista::vio::RawImuSample> gyro;
+  std::vector<dista::vio::RawImuSample> acc;
+  for (std::int64_t t_ns = kT0Ns - 4000000LL; t_ns <= kTEndNs + 4000000LL; t_ns += 4000000LL) {
+    gyro.push_back({t_ns, dista::vio::ImuSensorType::kGyro, Eigen::Vector3d::Zero()});
+    acc.push_back(
+        {t_ns + 1000000LL, dista::vio::ImuSensorType::kAcc, Eigen::Vector3d(0.0, 0.0, 9.80665)});
+  }
+
+  auto prune_before = [](std::vector<dista::vio::RawImuSample>* buf, std::int64_t min_t_ns) {
+    const auto it = std::lower_bound(
+        buf->begin(), buf->end(), min_t_ns,
+        [](const dista::vio::RawImuSample& s, std::int64_t t) { return s.t_ns < t; });
+    if (it == buf->end()) {
+      if (buf->size() > 1U) {
+        buf->erase(buf->begin(), buf->end() - 1);
+      }
+    } else if (it != buf->begin()) {
+      buf->erase(buf->begin(), it - 1);
+    }
+  };
+
+  dista::vio::FrontendFrameOutput out;
+  out.Reserve(static_cast<std::size_t>(cfg.klt.max_features));
+
+  std::int64_t expected_kf_t_ns = kT0Ns;
+  int kf_count = 0;
+  int non_kf_count = 0;
+
+  for (int k = 0; k < kNumFrames; ++k) {
+    const std::int64_t t_ns = kT0Ns + static_cast<std::int64_t>(k) * kFrameDtNs;
+    const auto img = MakeSyntheticImage(128, 96, 0.5 * static_cast<double>(k),
+                                        -0.25 * static_cast<double>(k), 1.0, 0.0);
+    ASSERT_TRUE(fe.ProcessFrame(k, t_ns, img.data(), gyro, acc, Eigen::Vector3d::Zero(),
+                                Eigen::Vector3d::Zero(), nullptr, nullptr, nullptr, &out));
+    if (k == 0) {
+      EXPECT_TRUE(out.is_keyframe);
+      EXPECT_EQ(fe.KeyframeTimestampNs(), t_ns);
+      expected_kf_t_ns = t_ns;
+      ++kf_count;
+    } else {
+      EXPECT_TRUE(out.has_imu_preint);
+      EXPECT_TRUE(out.imu_preint.imu_valid);
+      const double expected_dt_s = static_cast<double>(t_ns - expected_kf_t_ns) * 1e-9;
+      EXPECT_NEAR(out.imu_preint.dt_ij_s, expected_dt_s, 1e-9);
+      EXPECT_GT(out.num_valid_tracks, 0);
+      if (out.is_keyframe) {
+        EXPECT_EQ(fe.KeyframeTimestampNs(), t_ns);
+        expected_kf_t_ns = t_ns;
+        ++kf_count;
+      } else {
+        EXPECT_EQ(fe.KeyframeTimestampNs(), expected_kf_t_ns);
+        ++non_kf_count;
+      }
+    }
+
+    // Mirror VioFrontendWorker::WorkerLoop pruning strictly before KeyframeTimestampNs().
+    if (fe.KeyframeTimestampNs() > 0) {
+      prune_before(&gyro, fe.KeyframeTimestampNs());
+      prune_before(&acc, fe.KeyframeTimestampNs());
+    }
+  }
+
+  EXPECT_GE(kf_count, 3);
+  EXPECT_GE(non_kf_count, 8);
+}
+
 }  // namespace

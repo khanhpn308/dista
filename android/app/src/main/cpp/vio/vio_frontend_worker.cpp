@@ -7,11 +7,11 @@
 
 namespace dista::android_vio {
 
-bool CopyStridedLumaSafe(const std::uint8_t* src, std::size_t capacity_bytes, int width, int height,
-                         int row_stride, int pixel_stride, std::uint8_t* dst,
-                         std::size_t dst_bytes) noexcept {
-  if (src == nullptr || dst == nullptr || width <= 0 || height <= 0 || row_stride <= 0 ||
-      pixel_stride <= 0) {
+namespace {
+
+bool ValidateLumaInput(const std::uint8_t* src, std::size_t capacity_bytes, int width, int height,
+                       int row_stride, int pixel_stride, std::size_t dst_bytes) noexcept {
+  if (src == nullptr || width <= 0 || height <= 0 || row_stride <= 0 || pixel_stride <= 0) {
     return false;
   }
   const auto w = static_cast<std::size_t>(width);
@@ -37,10 +37,70 @@ bool CopyStridedLumaSafe(const std::uint8_t* src, std::size_t capacity_bytes, in
   if (last_row_offset > kMaxSize - last_col_offset) {
     return false;
   }
-  const std::size_t last_index = last_row_offset + last_col_offset;
-  if (last_index >= capacity_bytes) {
+  return (last_row_offset + last_col_offset) < capacity_bytes;
+}
+
+void PackKeyframeOutput(const dista::vio::FrontendFrameOutput& src,
+                        FixedKeyframeOutput* dst) noexcept {
+  dst->frame_id = src.frame_id;
+  dst->t_boottime_ns = src.t_boottime_ns;
+  dst->is_keyframe = src.is_keyframe;
+  dst->has_imu_preint = src.has_imu_preint;
+  dst->imu_valid = src.imu_preint.imu_valid;
+  dst->imu_num_steps = src.imu_preint.num_steps;
+  dst->dt_ij_s = src.imu_preint.dt_ij_s;
+  for (int r = 0; r < 3; ++r) {
+    for (int c = 0; c < 3; ++c) {
+      dst->delta_r[static_cast<std::size_t>(r * 3 + c)] = src.imu_preint.delta_r(r, c);
+    }
+    dst->delta_v_m_s[static_cast<std::size_t>(r)] = src.imu_preint.delta_v_m_s(r);
+    dst->delta_p_m[static_cast<std::size_t>(r)] = src.imu_preint.delta_p_m(r);
+    dst->bg_bar_rad_s[static_cast<std::size_t>(r)] = src.imu_preint.bg_bar_rad_s(r);
+    dst->ba_bar_m_s2[static_cast<std::size_t>(r)] = src.imu_preint.ba_bar_m_s2(r);
+  }
+  for (int r = 0; r < 15; ++r) {
+    for (int c = 0; c < 15; ++c) {
+      dst->covariance_15x15[static_cast<std::size_t>(r * 15 + c)] =
+          src.imu_preint.covariance_15x15(r, c);
+    }
+  }
+  dst->has_flow = src.has_flow;
+  dst->expansion_rate_s_inv = src.flow.expansion_rate_s_inv;
+  dst->z_dot_over_z_s_inv = src.flow.z_dot_over_z_s_inv;
+  dst->median_derotated_parallax_px = src.median_derotated_parallax_px;
+  dst->inlier_ratio_ransac = src.inlier_ratio_ransac;
+  dst->inlier_ratio_model = src.inlier_ratio_model;
+  dst->plane_switch_fail_count = src.plane_switch_fail_count;
+  dst->plane_switch_detected = src.plane_switch_detected;
+  dst->num_valid_tracks = src.num_valid_tracks;
+
+  const std::size_t count = std::min(src.visual_factors.size(), kMaxOutputFeatures);
+  dst->visual_factor_count = count;
+  for (std::size_t i = 0U; i < count; ++i) {
+    const auto& vf = src.visual_factors[i];
+    auto& out_vf = dst->visual_factors[i];
+    out_vf.track_id = vf.track_id;
+    out_vf.u_bar_i = {vf.u_bar_i.x(), vf.u_bar_i.y()};
+    out_vf.u_bar_j = {vf.u_bar_j.x(), vf.u_bar_j.y()};
+    out_vf.lambda_min = vf.lambda_min;
+    out_vf.covariance_2x2 = {vf.covariance_2x2(0, 0), vf.covariance_2x2(0, 1),
+                             vf.covariance_2x2(1, 0), vf.covariance_2x2(1, 1)};
+  }
+}
+
+}  // namespace
+
+bool CopyStridedLumaSafe(const std::uint8_t* src, std::size_t capacity_bytes, int width, int height,
+                         int row_stride, int pixel_stride, std::uint8_t* dst,
+                         std::size_t dst_bytes) noexcept {
+  if (dst == nullptr ||
+      !ValidateLumaInput(src, capacity_bytes, width, height, row_stride, pixel_stride, dst_bytes)) {
     return false;
   }
+  const auto w = static_cast<std::size_t>(width);
+  const auto h = static_cast<std::size_t>(height);
+  const auto rs = static_cast<std::size_t>(row_stride);
+  const auto ps = static_cast<std::size_t>(pixel_stride);
 
   for (std::size_t r = 0U; r < h; ++r) {
     const std::uint8_t* src_row = src + r * rs;
@@ -165,6 +225,11 @@ bool VioFrontendWorker::PushLumaFrame(const std::uint8_t* data, std::size_t capa
       SetLastError("non_monotonic_frame_timestamp");
       return false;
     }
+    if (luma_slots_.empty() || !ValidateLumaInput(data, capacity_bytes, width, height, row_stride,
+                                                  pixel_stride, luma_slots_[0].data.size())) {
+      SetLastError("invalid_luma_buffer_bounds");
+      return false;
+    }
 
     std::size_t write_idx = 0U;
     if (luma_count_ == kLumaRingSlots) {
@@ -178,14 +243,8 @@ bool VioFrontendWorker::PushLumaFrame(const std::uint8_t* data, std::size_t capa
     }
 
     LumaSlot& slot = luma_slots_[write_idx];
-    if (!CopyStridedLumaSafe(data, capacity_bytes, width, height, row_stride, pixel_stride,
-                             slot.data.data(), slot.data.size())) {
-      if (luma_count_ > 0U) {
-        --luma_count_;
-      }
-      SetLastError("invalid_luma_buffer_bounds");
-      return false;
-    }
+    (void)CopyStridedLumaSafe(data, capacity_bytes, width, height, row_stride, pixel_stride,
+                              slot.data.data(), slot.data.size());
 
     slot.frame_id = next_frame_id_++;
     slot.t_boottime_ns = timestamp_ns;
@@ -212,7 +271,15 @@ bool VioFrontendWorker::PushImuSample(int sensor_type, std::int64_t timestamp_ns
     return false;
   }
 
+  dista::vio::RawImuSample sample{};
+  sample.t_ns = timestamp_ns;
+  sample.sensor_type =
+      sensor_type == 0 ? dista::vio::ImuSensorType::kAcc : dista::vio::ImuSensorType::kGyro;
+  sample.xyz = Eigen::Vector3d(x, y, z);
+
+  std::size_t pushed = 0U;
   {
+    // Hold imu_ts_mutex_ across Push so concurrent producers uphold SPSC single-producer order.
     std::lock_guard<std::mutex> lock(imu_ts_mutex_);
     if (sensor_type == 0) {
       if (has_last_acc_ts_ && timestamp_ns <= last_acc_ts_ns_) {
@@ -229,15 +296,8 @@ bool VioFrontendWorker::PushImuSample(int sensor_type, std::int64_t timestamp_ns
       has_last_gyro_ts_ = true;
       last_gyro_ts_ns_ = timestamp_ns;
     }
+    pushed = imu_ring_.Push(&sample, 1U);
   }
-
-  dista::vio::RawImuSample sample{};
-  sample.t_ns = timestamp_ns;
-  sample.sensor_type =
-      sensor_type == 0 ? dista::vio::ImuSensorType::kAcc : dista::vio::ImuSensorType::kGyro;
-  sample.xyz = Eigen::Vector3d(x, y, z);
-
-  const std::size_t pushed = imu_ring_.Push(&sample, 1U);
   if (pushed == 1U) {
     imu_pushed_.fetch_add(1U, std::memory_order_relaxed);
     return true;
@@ -245,8 +305,7 @@ bool VioFrontendWorker::PushImuSample(int sensor_type, std::int64_t timestamp_ns
   return false;
 }
 
-std::size_t VioFrontendWorker::PopKeyframeOutputs(dista::vio::FrontendFrameOutput* out,
-                                                  std::size_t max_count) {
+std::size_t VioFrontendWorker::PopKeyframeOutputs(FixedKeyframeOutput* out, std::size_t max_count) {
   return output_ring_.Pop(out, max_count);
 }
 
@@ -286,7 +345,12 @@ void VioFrontendWorker::PruneImuBefore(std::int64_t min_t_ns) {
     const auto it = std::lower_bound(
         buf.begin(), buf.end(), min_t_ns,
         [](const dista::vio::RawImuSample& s, std::int64_t t) { return s.t_ns < t; });
-    if (it != buf.begin() && it != buf.end()) {
+    if (it == buf.end()) {
+      // Keep the latest sample when all buffered samples predate min_t_ns.
+      if (buf.size() > 1U) {
+        buf.erase(buf.begin(), buf.end() - 1);
+      }
+    } else if (it != buf.begin()) {
       // Keep one sample just before min_t_ns for boundary interpolation.
       buf.erase(buf.begin(), it - 1);
     }
@@ -297,7 +361,6 @@ void VioFrontendWorker::PruneImuBefore(std::int64_t min_t_ns) {
 
 void VioFrontendWorker::WorkerLoop() {
   const Eigen::Vector3d zero_bias = Eigen::Vector3d::Zero();
-  std::int64_t last_processed_t_ns = 0;
 
   while (true) {
     std::int64_t frame_id = 0;
@@ -335,12 +398,13 @@ void VioFrontendWorker::WorkerLoop() {
     }
     if (frame_out_.is_keyframe) {
       keyframes_emitted_.fetch_add(1U, std::memory_order_relaxed);
-      (void)output_ring_.Push(&frame_out_, 1U);
-      PruneImuBefore(t_boottime_ns);
-    } else if (last_processed_t_ns > 0) {
-      PruneImuBefore(last_processed_t_ns);
+      PackKeyframeOutput(frame_out_, &fixed_keyframe_out_);
+      (void)output_ring_.Push(&fixed_keyframe_out_, 1U);
     }
-    last_processed_t_ns = t_boottime_ns;
+    const std::int64_t kf_t_ns = frontend_.KeyframeTimestampNs();
+    if (kf_t_ns > 0) {
+      PruneImuBefore(kf_t_ns);
+    }
   }
 }
 

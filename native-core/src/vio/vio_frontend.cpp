@@ -589,12 +589,6 @@ bool VioFrontend::ProcessFrame(std::int64_t frame_id, std::int64_t t_boottime_ns
     kf_t_ns_ = t_boottime_ns;
     out->num_valid_tracks = static_cast<int>(kf_tracks_.size());
   } else {
-    if (static_cast<int>(kept_tracks_.size()) < cfg_.klt.k_replenish) {
-      new_tracks_.clear();
-      DetectFeaturesShiTomasiGrid(curr_pyr_.levels[0], kept_tracks_, cfg_.klt, &klt_ws_,
-                                  &new_tracks_, &next_track_id_);
-      std::swap(kept_tracks_, new_tracks_);
-    }
     out->num_valid_tracks = static_cast<int>(kept_tracks_.size());
   }
 

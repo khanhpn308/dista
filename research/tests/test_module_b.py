@@ -1053,6 +1053,69 @@ def test_module_d_loader_v1_v2_and_frontend_smoke(tmp_path: Path) -> None:
     assert out1.num_valid_tracks >= 40
 
 
+def test_vio_frontend_multiframe_keyframes_and_replenishment() -> None:
+    """12-frame sequence spans non-keyframes and keyframes with exact dt_ij_s and IMU validity."""
+    w, h = 640, 480
+    vv, uu = np.mgrid[0:h, 0:w].astype(np.float64)
+    cam_cfg = _make_rmx3461_cam_cfg()
+    fe_cfg = VioFrontendConfig(camera=cam_cfg)
+    fe = VioFrontend(fe_cfg)
+
+    t0_ns = 1_000_000_000
+    frame_dt_ns = 33_000_000
+    n_frames = 12
+    t_end_ns = t0_ns + n_frames * frame_dt_ns
+
+    gyro = [
+        RawImuSample(t_ns, "gyro", np.zeros(3, dtype=np.float64))
+        for t_ns in range(t0_ns - 4_000_000, t_end_ns + 4_000_001, 4_000_000)
+    ]
+    acc = [
+        RawImuSample(t_ns + 1_000_000, "acc", np.array([0.0, 0.0, 9.80665], dtype=np.float64))
+        for t_ns in range(t0_ns - 4_000_000, t_end_ns + 4_000_001, 4_000_000)
+    ]
+
+    kf_t_ns = t0_ns
+    kf_count = 0
+    non_kf_count = 0
+    last_kf_next_track_id = 0
+
+    for k in range(n_frames):
+        t_ns = t0_ns + k * frame_dt_ns
+        shift_x = 0.8 * k
+        shift_y = -0.4 * k
+        frame = np.clip(
+            np.rint(_synthetic_wall_texture(uu - shift_x, vv - shift_y)), 0, 255
+        ).astype(np.uint8)
+        out = fe.process_frame(k, t_ns, frame, gyro, acc, np.zeros(3), np.zeros(3))
+        if k == 0:
+            assert out.is_keyframe
+            assert out.num_valid_tracks >= 50
+            kf_t_ns = t_ns
+            kf_count += 1
+            last_kf_next_track_id = fe._next_track_id
+            continue
+
+        assert out.imu_preint is not None
+        assert out.imu_preint.imu_valid is True
+        expected_dt_s = (t_ns - kf_t_ns) * 1e-9
+        assert math.isclose(out.imu_preint.dt_ij_s, expected_dt_s, abs_tol=1e-9)
+        assert out.num_valid_tracks >= 40
+
+        if out.is_keyframe:
+            kf_count += 1
+            assert len(out.visual_factors) > 0
+            kf_t_ns = t_ns
+            last_kf_next_track_id = fe._next_track_id
+        else:
+            non_kf_count += 1
+            # Non-keyframe step must NOT mint new track IDs (F-02).
+            assert fe._next_track_id == last_kf_next_track_id
+
+    assert kf_count >= 3, f"expected >= 3 keyframes (0, 5, 10), got {kf_count}"
+    assert non_kf_count >= 8, f"expected >= 8 non-keyframes, got {non_kf_count}"
+
+
 def test_nan_inf_rejection_guards() -> None:
     with pytest.raises(ValueError):
         exp_so3(np.array([np.nan, 0.0, 0.0]))

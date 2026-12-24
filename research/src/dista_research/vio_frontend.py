@@ -577,10 +577,6 @@ class VioFrontend:
             self._kf_t_ns = t_boottime_ns
             self._kf_pyr = pyr_curr
             self._kf_tracks = new_tracks
-        elif len(kept_tracks) < self.cfg.klt.k_replenish:
-            kept_tracks, self._next_track_id = detect_features_shi_tomasi_grid(
-                pyr_curr[0], kept_tracks, self.cfg.klt, next_track_id=self._next_track_id
-            )
 
         self._last_pyr = pyr_curr
         self._last_tracks = kept_tracks

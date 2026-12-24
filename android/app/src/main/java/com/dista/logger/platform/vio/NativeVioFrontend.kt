@@ -27,7 +27,20 @@ data class VioFrontendStartConfig(
         if (distortion.size != DISTORTION_COEFF_COUNT || distortion.any { !it.isFinite() }) {
             errors += "distortion must have $DISTORTION_COEFF_COUNT finite coefficients"
         }
+        validateMetadata(errors)
         return errors
+    }
+
+    private fun validateMetadata(errors: MutableList<String>) {
+        if (sensorOrientationDeg !in VALID_ORIENTATIONS_DEG) {
+            errors += "sensorOrientationDeg must be one of 0, 90, 180, 270"
+        }
+        if (distortionCorrectionMode !in VALID_DISTORTION_MODES) {
+            errors += "distortionCorrectionMode must be one of OFF, FAST, HIGH_QUALITY"
+        }
+        if (timestampSource !in VALID_TIMESTAMP_SOURCES) {
+            errors += "timestampSource must be one of REALTIME, UNKNOWN"
+        }
     }
 
     private fun isPositiveFinite(value: Double): Boolean = value.isFinite() && value > 0.0
@@ -35,6 +48,9 @@ data class VioFrontendStartConfig(
     companion object {
         const val DISTORTION_COEFF_COUNT = 5
         const val DEFAULT_SENSOR_ORIENTATION_DEG = 90
+        private val VALID_ORIENTATIONS_DEG = setOf(0, 90, 180, 270)
+        private val VALID_DISTORTION_MODES = setOf("OFF", "FAST", "HIGH_QUALITY")
+        private val VALID_TIMESTAMP_SOURCES = setOf("REALTIME", "UNKNOWN")
     }
 }
 

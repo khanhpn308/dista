@@ -386,8 +386,6 @@ def decompose_homography_malis_vargas(
     if float(np.linalg.det(u_mat)) < 0.0:
         u_mat[:, 2] *= -1.0
         v_mat[:, 2] *= -1.0
-    if float(np.linalg.det(v_mat)) < 0.0:
-        v_mat[:, 2] *= -1.0
 
     denom = d1 * d1 - d3 * d3
     x1 = math.sqrt(max(d1 * d1 - 1.0, 0.0) / denom)

@@ -152,7 +152,12 @@ bool ImuPreintegrator::Integrate(const std::vector<MergedImuSample>& samples,
   if (!initialized_ || out == nullptr || !bg_bar.allFinite() || !ba_bar.allFinite()) {
     return false;
   }
-  // Copy into preallocated buffer without heap allocation when within reserved capacity.
+  if (samples.size() > last_samples_.capacity()) {
+    last_samples_.clear();
+    last_imu_valid_ = false;
+    return IntegrateInternal(samples, bg_bar, ba_bar, false, out);
+  }
+  // Copy into preallocated buffer without heap allocation (within reserved capacity).
   last_samples_.assign(samples.begin(), samples.end());
   last_imu_valid_ = imu_valid_in;
   return IntegrateInternal(last_samples_, bg_bar, ba_bar, imu_valid_in, out);

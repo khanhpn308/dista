@@ -46,6 +46,7 @@ class Camera2Logger(
     private var supportedEisOff: Boolean = false
     private var supportedOisOff: Boolean = false
     private var supportedNrOff: Boolean = false
+    private var supportedDistortionOff: Boolean = false
     private val frameCount = AtomicLong(0L)
     private val lastError = AtomicReference<String?>(null)
 
@@ -155,6 +156,10 @@ class Camera2Logger(
                     chars
                         .get(CameraCharacteristics.NOISE_REDUCTION_AVAILABLE_NOISE_REDUCTION_MODES)
                         ?.contains(CaptureRequest.NOISE_REDUCTION_MODE_OFF) == true
+                supportedDistortionOff =
+                    chars
+                        .get(CameraCharacteristics.DISTORTION_CORRECTION_AVAILABLE_MODES)
+                        ?.contains(CaptureRequest.DISTORTION_CORRECTION_MODE_OFF) == true
             }
             camId
         } catch (ex: CameraAccessException) {
@@ -299,6 +304,12 @@ class Camera2Logger(
                     }
                     if (supportedNrOff) {
                         set(CaptureRequest.NOISE_REDUCTION_MODE, CaptureRequest.NOISE_REDUCTION_MODE_OFF)
+                    }
+                    if (supportedDistortionOff) {
+                        set(
+                            CaptureRequest.DISTORTION_CORRECTION_MODE,
+                            CaptureRequest.DISTORTION_CORRECTION_MODE_OFF,
+                        )
                     }
                 }
             camera.createCaptureSession(
