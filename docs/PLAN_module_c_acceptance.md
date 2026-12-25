@@ -1,0 +1,10 @@
+# PLAN — Module C acceptance follow-up
+- Risk: Tier 2 acceptance of the previously approved remediation, on `feat/module-c-swf-backend`. Owner explicitly authorized fixing issues found during acceptance and updating the report/checkpoint on 2026-12-26.
+- Base: `981b87318c94b925d61d17a07d2641efbbd2c1d4`; original ingress/recovery and simulation ACs remain unchanged in `PLAN_module_c_remediation.md`.
+- AC-01: Resolve the four baseline strict NumPy typing errors with explicit float64 array interfaces; no equation, numerical thresholds, dependency, or ABI changes. Run strict mypy.
+- AC-02: Make Module B golden expected-output serialization deterministic across last-bit BLAS roundoff (fixed 14 decimal places, <= 7.2e-15 observed absolute quantization including binary rounding, far below existing 1e-10 absolute golden tolerance). Preserve all inputs, existing tolerance fields, exact equality test, and baseline reference values except documented serialization precision; migrate the committed reference itself rather than replacing it with newly computed outputs. Add focused test for precision, metadata and unchanged input/tolerance. Validate C++ golden equivalence with unchanged tolerances.
+- AC-03: Run full Python/native/Android verification via unmodified harness on clean exact candidate SHA; do not skip assertions or leak checks. Record failures or environmental blockers.
+- AC-04: Run 100 independently seeded trials per SNR x 7 levels at the approved configuration, persist actual per-trial results and summaries including statistical verdicts. No tuning to hide statistical failure.
+- AC-05: Independent audit only after all required gates PASS; device verification and shipment only after audit. Update report and checkpoint with evidence, exact SHAs and outstanding items.
+- Non-goals: Android Stage 4 integration, math changes, swapping golden references to fit an implementation, changing quality gates, PR/merge/main changes.
+- Rollback: revert the feature-branch commit(s); never rewrite history.

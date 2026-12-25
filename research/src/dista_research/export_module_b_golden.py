@@ -78,7 +78,7 @@ def _synthetic_texture_value(x: NDArray[np.float64], y: NDArray[np.float64]) -> 
         + 30.0 * np.cos(0.49 * y + 0.21 * x)
         + 18.0 * np.sin(0.83 * x) * np.sin(0.77 * y)
     )
-    return np.clip(np.rint(val), 0.0, 255.0)
+    return np.asarray(np.clip(np.rint(val), 0.0, 255.0), dtype=np.float64)
 
 
 def _build_camera_section() -> dict[str, Any]:
@@ -452,22 +452,50 @@ def _build_homography_section() -> dict[str, Any]:
     }
 
 
+# Serialize computed reference outputs, not input data or tolerance fields.
+# Last-bit BLAS roundoff is smaller than this quantum and the existing golden
+# comparison tolerance (1e-10 absolute for float64) is unchanged.
+EXPECTED_DECIMAL_PLACES = 14
+
+
+def canonicalize_expected_outputs(payload: dict[str, Any]) -> dict[str, Any]:
+    """Use stable decimal precision for expected-output subtrees only."""
+
+    def visit(value: Any, expected: bool) -> Any:
+        if isinstance(value, dict):
+            return {
+                key: visit(child, expected or key.startswith("expected_"))
+                for key, child in value.items()
+            }
+        if isinstance(value, list):
+            return [visit(child, expected) for child in value]
+        if expected and isinstance(value, float):
+            rounded = round(value, EXPECTED_DECIMAL_PLACES)
+            return 0.0 if rounded == 0.0 else rounded
+        return value
+
+    return {key: visit(value, key.startswith("expected_")) for key, value in payload.items()}
+
+
 def build_module_b_golden_payload() -> dict[str, Any]:
     """Assemble full deterministic Module B golden vector payload."""
-    return {
-        "schema_version": 1,
-        "seed": GOLDEN_SEED,
-        "git_sha": _git_sha(),
-        "spec_ref": (
-            "docs/module_b_implementation_spec.md & "
-            "docs/adr/ADR-002-plane-normal-and-vio-conventions.md"
-        ),
-        "camera_model": _build_camera_section(),
-        "so3_s2": _build_so3_s2_section(),
-        "imu_preintegration": _build_imu_section(),
-        "vision_klt": _build_vision_klt_section(),
-        "planar_homography": _build_homography_section(),
-    }
+    return canonicalize_expected_outputs(
+        {
+            "schema_version": 1,
+            "expected_decimal_places": EXPECTED_DECIMAL_PLACES,
+            "seed": GOLDEN_SEED,
+            "git_sha": _git_sha(),
+            "spec_ref": (
+                "docs/module_b_implementation_spec.md & "
+                "docs/adr/ADR-002-plane-normal-and-vio-conventions.md"
+            ),
+            "camera_model": _build_camera_section(),
+            "so3_s2": _build_so3_s2_section(),
+            "imu_preintegration": _build_imu_section(),
+            "vision_klt": _build_vision_klt_section(),
+            "planar_homography": _build_homography_section(),
+        }
+    )
 
 
 def main() -> int:

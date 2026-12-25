@@ -225,7 +225,7 @@ def parallel_transport_rotation(n_old: Float64Array, n_new: Float64Array) -> Flo
     n1 = a / a_norm
     n2 = b / b_norm
     c = float(np.clip(np.dot(n1, n2), -1.0, 1.0))
-    v = np.cross(n1, n2)
+    v = np.asarray(np.cross(n1, n2), dtype=np.float64)
     if 1.0 + c > 1e-12:
         vx = skew(v)
         return np.eye(3, dtype=np.float64) + vx + (vx @ vx) / (1.0 + c)

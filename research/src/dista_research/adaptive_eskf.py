@@ -153,7 +153,7 @@ class AdaptiveEskf:
 
         try:
             hp = h_mat @ p_cur
-            k_mat: Float64Array = np.linalg.solve(s_mat, hp).T
+            k_mat: Float64Array = np.asarray(np.linalg.solve(s_mat, hp).T, dtype=np.float64)
         except np.linalg.LinAlgError:
             return False
 

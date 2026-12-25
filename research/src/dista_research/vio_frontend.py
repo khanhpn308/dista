@@ -202,7 +202,7 @@ def calibrate_gyro_bias_moving(
     s_vals = np.linalg.svd(lhs, compute_uv=False)
     if float(s_vals[-1]) < 1e-12:
         lhs += 1e-9 * np.eye(3, dtype=np.float64)
-    delta_bg = np.linalg.solve(lhs, rhs)
+    delta_bg = np.asarray(np.linalg.solve(lhs, rhs), dtype=np.float64)
     if not np.all(np.isfinite(delta_bg)):
         return GyroBiasCalibrationResult(zero3, bg_bar_ref.copy(), valid=False)
     return GyroBiasCalibrationResult(

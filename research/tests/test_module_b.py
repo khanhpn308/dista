@@ -16,7 +16,11 @@ from dista_research.camera_model import (
     normalize_camera_timestamp_ns,
     scale_camera_intrinsics,
 )
-from dista_research.export_module_b_golden import build_module_b_golden_payload
+from dista_research.export_module_b_golden import (
+    EXPECTED_DECIMAL_PLACES,
+    build_module_b_golden_payload,
+    canonicalize_expected_outputs,
+)
 from dista_research.imu_preintegration import (
     ImuPreintegrationResult,
     ImuPreintegrator,
@@ -1152,9 +1156,29 @@ def test_module_b_golden_vector_determinism_and_size() -> None:
     assert size_bytes < 500_000, f"golden JSON exceeds 500 KB: {size_bytes} bytes"
     on_disk = json.loads(path.read_text(encoding="utf-8"))
     rebuilt = json.loads(json.dumps(build_module_b_golden_payload()))
+    assert on_disk["expected_decimal_places"] == EXPECTED_DECIMAL_PLACES
+    assert rebuilt["expected_decimal_places"] == EXPECTED_DECIMAL_PLACES
     assert on_disk["seed"] == rebuilt["seed"]
     assert on_disk["camera_model"] == rebuilt["camera_model"]
     assert on_disk["so3_s2"] == rebuilt["so3_s2"]
     assert on_disk["imu_preintegration"] == rebuilt["imu_preintegration"]
     assert on_disk["vision_klt"] == rebuilt["vision_klt"]
     assert on_disk["planar_homography"] == rebuilt["planar_homography"]
+
+
+def test_module_b_golden_canonicalization_preserves_inputs_and_tolerances() -> None:
+    reference = {
+        "input": [0.1234567890123456],
+        "atol": 1e-10,
+        "rtol": 1e-9,
+        "expected_result": {"values": [0.1234567890123456, -2e-16, 2, True]},
+        "nested": {"expected_value": 0.9999999999999999},
+    }
+    converted = canonicalize_expected_outputs(reference)
+    assert converted["input"] == reference["input"]
+    assert converted["atol"] == reference["atol"]
+    assert converted["rtol"] == reference["rtol"]
+    assert converted["expected_result"] == {"values": [0.12345678901235, 0.0, 2, True]}
+    assert converted["nested"] == {"expected_value": 1.0}
+    assert canonicalize_expected_outputs(converted) == converted
+    assert reference["expected_result"]["values"][0] == 0.1234567890123456
