@@ -10,6 +10,8 @@ find_package(oboe REQUIRED CONFIG)
 add_library(dista_logger_jni SHARED
   audio/oboe_sonar_logger.cpp
   jni/native_audio_jni.cpp
+  jni/native_vio_jni.cpp
+  vio/vio_frontend_worker.cpp
 )
 
 target_include_directories(dista_logger_jni

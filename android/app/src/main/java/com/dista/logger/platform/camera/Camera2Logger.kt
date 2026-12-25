@@ -15,6 +15,7 @@ import android.os.Handler
 import android.os.HandlerThread
 import android.util.Log
 import com.dista.logger.platform.session.CameraMetadataSnapshot
+import com.dista.logger.platform.session.CameraSensorGeometry
 import java.io.BufferedOutputStream
 import java.io.BufferedWriter
 import java.io.File
@@ -45,6 +46,7 @@ class Camera2Logger(
     private var supportedEisOff: Boolean = false
     private var supportedOisOff: Boolean = false
     private var supportedNrOff: Boolean = false
+    private var supportedDistortionOff: Boolean = false
     private val frameCount = AtomicLong(0L)
     private val lastError = AtomicReference<String?>(null)
 
@@ -70,12 +72,39 @@ class Camera2Logger(
                 timestampSource = tsSource,
                 intrinsics = intr,
                 distortion = dist,
+                geometry = buildSensorGeometry(chars),
             )
         } catch (ex: CameraAccessException) {
             lastError.set(ex.message)
             Log.w(TAG, "Unable to query camera characteristics", ex)
             null
         }
+    }
+
+    private fun buildSensorGeometry(chars: CameraCharacteristics): CameraSensorGeometry {
+        val preRect = chars.get(CameraCharacteristics.SENSOR_INFO_PRE_CORRECTION_ACTIVE_ARRAY_SIZE)
+        val activeRect = chars.get(CameraCharacteristics.SENSOR_INFO_ACTIVE_ARRAY_SIZE)
+        val physicalSize = chars.get(CameraCharacteristics.SENSOR_INFO_PHYSICAL_SIZE)
+        val focalLengths = chars.get(CameraCharacteristics.LENS_INFO_AVAILABLE_FOCAL_LENGTHS)?.toList().orEmpty()
+        val sensorOrientation = chars.get(CameraCharacteristics.SENSOR_ORIENTATION) ?: 0
+        val distModes = chars.get(CameraCharacteristics.DISTORTION_CORRECTION_AVAILABLE_MODES)
+        val distMode =
+            when {
+                distModes == null ||
+                    distModes.contains(CaptureRequest.DISTORTION_CORRECTION_MODE_OFF) -> "OFF"
+                distModes.contains(CaptureRequest.DISTORTION_CORRECTION_MODE_FAST) -> "FAST"
+                distModes.contains(CaptureRequest.DISTORTION_CORRECTION_MODE_HIGH_QUALITY) -> "HIGH_QUALITY"
+                else -> "OFF"
+            }
+        return CameraSensorGeometry(
+            preCorrectionActiveArraySize = preRect?.let { listOf(it.width(), it.height()) }.orEmpty(),
+            activeArraySize = activeRect?.let { listOf(it.width(), it.height()) }.orEmpty(),
+            physicalSizeMm = physicalSize?.let { listOf(it.width, it.height) }.orEmpty(),
+            focalLengthsMm = focalLengths,
+            scalerCropRegion = activeRect?.let { listOf(it.left, it.top, it.width(), it.height()) }.orEmpty(),
+            sensorOrientationDeg = sensorOrientation,
+            distortionCorrectionMode = distMode,
+        )
     }
 
     @SuppressLint("MissingPermission")
@@ -127,6 +156,10 @@ class Camera2Logger(
                     chars
                         .get(CameraCharacteristics.NOISE_REDUCTION_AVAILABLE_NOISE_REDUCTION_MODES)
                         ?.contains(CaptureRequest.NOISE_REDUCTION_MODE_OFF) == true
+                supportedDistortionOff =
+                    chars
+                        .get(CameraCharacteristics.DISTORTION_CORRECTION_AVAILABLE_MODES)
+                        ?.contains(CaptureRequest.DISTORTION_CORRECTION_MODE_OFF) == true
             }
             camId
         } catch (ex: CameraAccessException) {
@@ -271,6 +304,12 @@ class Camera2Logger(
                     }
                     if (supportedNrOff) {
                         set(CaptureRequest.NOISE_REDUCTION_MODE, CaptureRequest.NOISE_REDUCTION_MODE_OFF)
+                    }
+                    if (supportedDistortionOff) {
+                        set(
+                            CaptureRequest.DISTORTION_CORRECTION_MODE,
+                            CaptureRequest.DISTORTION_CORRECTION_MODE_OFF,
+                        )
                     }
                 }
             camera.createCaptureSession(
