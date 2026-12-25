@@ -40,29 +40,39 @@ Duration defaults to 5 s, 10 Hz, W=10, 8 visual points and 4 LM iterations; the 
 
 Environment: Python 3.12.16, NumPy 2.3.5, SciPy 1.17.0, Ruff 0.17.8, mypy 2.5.0, pytest 9.2.0, GCC 14.2.0, CMake 4.5.1, Ninja 1.13.2, clang-format/tidy 23.1.8; Android SDK unavailable. Treat baseline errors as observed in this toolchain, not proof of an upstream bug on every version.
 
-- Native official ASan/UBSan build command: **BLOCKED** in this environment: GCC `cc1plus` was killed during `swf_backend.cpp` compilation under parallel load. No official GTest/golden verdict. A separate lower-optimization diagnostic build (ASan/UBSan retained) and repository clang-tidy script are in progress; neither substitutes for the required full harness gate.
+- Native official ASan/UBSan build command: **BLOCKED** in this environment: GCC `cc1plus` was killed during `swf_backend.cpp` compilation under parallel load. No official GTest/golden verdict. The separate lower-optimization diagnostic build succeeded: ASan/UBSan retained, with `-O0 -g0` on only the three translation units `swf_backend.cpp`, `core_tests.cpp`, and `golden_tests.cpp`; other objects used RelWithDebInfo. This is not the configured official gate. See native diagnostic evidence below.
+
+### Native diagnostic evidence (not the official gate)
+
+[Native diagnostic summary and golden GTest JSON](evidence/module_c_native_diagnostic_20261226.json) are from the clean local code SHA with tree identical to the GitHub code candidate.
+
+- Diagnostic build: succeeded with ASan/UBSan retained.
+- Diagnostic core GTest: 34 completed cases passed, zero observed test failures, including `RejectNonMonotonicIngressAndRetainLastEstimate` and `ModuleC_ZeroHeapAllocationHotLoop`. The long W=10 latency benchmark (35th test) was interrupted at cutoff (exit 130). No on-device latency or complete sanitizer verdict is claimed.
+- Diagnostic golden GTest: 12/12 assertions/tests passed, including all five Module C golden tests. The executable subsequently returned nonzero because LeakSanitizer reported a fatal error in the sandbox (ptrace incompatibility); leak detection was not disabled. Native sanitizer/golden gate remains BLOCKED.
+- Repository clang-tidy script: 15 translation units started with warnings and no reported compiler errors at cutoff; interrupted in the final translation unit at cutoff (exit 130). Static-analysis gate remains BLOCKED. No warning filters or gate thresholds were changed.
 
 ## 3. Monte Carlo evidence
 
-### Exact-candidate smoke (PASS for execution only; statistical gate BLOCKED)
+### Exact-candidate smoke — functional PASS, statistical BLOCKED
 
-[Machine-readable smoke evidence](evidence/module_c_smoke_20261226.json), clean candidate SHA `5d972c5c64ddff8fefd5803846744b88a485d918`, seed 20261225, SNR +10 dB, n=1, known temperature.
+[All seven machine-readable smoke reports](evidence/module_c_smoke_snr_20261226.json) and [individual +10 dB report](evidence/module_c_smoke_20261226.json) are bound to clean candidate SHA `5d972c5c64ddff8fefd5803846744b88a485d918`, seed 20261225, sensor bootstrap, known temperature, n=1 at each SNR.
 
-| Metric | SWF | ESKF |
-|---|---:|---:|
-| Successful trials | 1/1 | 1/1 |
-| Final distance RMSE/MAE/P95 (mm) | 4.688 | 3.477 |
-| Scalar distance NEES | 0.467 | 0.251 |
-| Plane-normal error (deg) | 0.681 | 0.860 |
-| Outlier rate | 0% | 0% |
-| Marginalizations | 37 | N/A |
-| Resets | 0 | N/A |
+| SNR (dB) | SWF/ESKF success | SWF RMSE (mm) | ESKF RMSE (mm) | Acoustic CRLB / gated ZZB / wide ZZB (mm) | SWF NEES | ESKF NEES | Margins / resets |
+|---:|:---:|---:|---:|---:|---:|---:|---:|
+| -5 | 1/1 · 1/1 | 1.472 | 1.514 | 86.668 / 136.215 / 1007.840 | 0.010 | 0.010 | 37 / 0 |
+| 0 | 1/1 · 1/1 | 4.493 | 2.797 | 48.737 / 66.581 / 839.677 | 0.147 | 0.055 | 37 / 0 |
+| 5 | 1/1 · 1/1 | 4.493 | 2.536 | 27.407 / 29.428 / 553.976 | 0.253 | 0.078 | 37 / 0 |
+| 10 | 1/1 · 1/1 | 4.688 | 3.477 | 15.412 / 15.412 / 193.539 | 0.467 | 0.251 | 37 / 0 |
+| 15 | 1/1 · 1/1 | 4.622 | 4.373 | 8.667 / 8.667 / 13.338 | 0.787 | 0.690 | 37 / 0 |
+| 20 | 1/1 · 1/1 | 3.558 | 3.844 | 4.874 / 4.874 / 4.874 | 0.813 | 0.917 | 37 / 0 |
+| 25 | 1/1 · 1/1 | 2.426 | 3.126 | 2.741 / 2.741 / 2.741 | 0.669 | 1.012 | 37 / 0 |
 
-Acoustic CRLB / gated ZZB / wide ZZB standard-deviation references: 15.412 / 15.412 / 193.539 mm. The n=1 confidence interval is too wide for consistency validation; no claim of statistical PASS or SWF superiority.
+
+Seven of seven paired trials succeeded, zero recorded failures, 259 SWF marginalizations, zero resets. The per-point statistical verdict remains BLOCKED at n=1. The exact JSON retains all MAE, P95, angle, outlier and NEES confidence interval values. Do not infer statistical consistency, an RMSE curve or superiority from these individual trials.
 
 ### Full 100 trials/SNR
 
-**BLOCKED (incomplete at checkpoint)**: seven processes started a 100-trial/SNR sweep on clean local tree-equivalent code, levels -5, 0, 5, 10, 15, 20, 25 dB. No full 100-trial JSON had completed at the checkpoint snapshot. The evaluator writes summaries after each SNR level is finished, so no partial-trial count is claimed. The full sweep, consistency verdict and comparative analysis remain open. Retain the actual completed JSON reports if obtained later.
+**BLOCKED (incomplete/cancelled):** seven parallel single-worker processes were launched for 100 trials per SNR on the clean local tree-equivalent SHA. After approximately 13 minutes without any completed 100-trial report, they were interrupted to preserve the handoff and avoid an open-ended run in this environment. There is no durable intermediate trial count: the evaluator writes summary JSON only on completing a level. The seven exact-candidate smoke reports above are separate runs, not a replacement for the 700-trial acceptance sweep.
 
 Re-run on a fully provisioned Linux workstation from the code candidate or current branch (docs-only follow-up):
 

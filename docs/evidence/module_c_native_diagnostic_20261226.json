@@ -1,0 +1,220 @@
+{
+  "clang_tidy_error_lines": 0,
+  "clang_tidy_exit_code": 130,
+  "clang_tidy_translation_units_started": 15,
+  "clang_tidy_warning_lines": 1237,
+  "code_sha": "5d972c5c64ddff8fefd5803846744b88a485d918",
+  "core_benchmark_completed": false,
+  "core_completed_tests": [
+    "ChirpGeneratorTest.RejectsInvalidConfig",
+    "ChirpGeneratorTest.UpDownPairMatchesConfiguredLengthAndBounds",
+    "ClockNormalizeTest.DetectsAndConvertsMonotonicHalTimestampToBoottime",
+    "ClippingDetectorTest.FlagsSaturationAndNonFiniteSamples",
+    "SpscRingBufferTest.RejectsOverflowCapacity",
+    "SpscRingBufferTest.HandlesSaturationAndCountsDrops",
+    "SpscRingBufferTest.PreservesOrderUnderConcurrentProducerConsumer",
+    "WavWriterTest.WritesValidFloat32RiffHeaderAndSamples",
+    "SonarDspTest.ValidatesConfigAndRejectsBadParameters",
+    "SonarDspTest.ClippingGateRejectsSaturationAndNonFinite",
+    "SonarDspTest.DetectsWeakWallBehindStrongClutterAndExcludesDirectPath",
+    "SonarDspTest.AdaptiveStackingUsesStaticFiveAndMovingOne",
+    "SonarDspTest.ReferenceFwhmMatchesHannChirpAnalyticWidth",
+    "SonarDspTest.ComplexOmpResolvesTwoCloseOrthogonalPhasePaths",
+    "SonarDspTest.PipelineProcessFrameTriggersZeroAllocOmpOnBroadenedPeak",
+    "SonarDspTest.StreamProcessorLocksOntoArbitraryStartupPhases",
+    "SonarDspTest.StreamProcessorWaitsThroughStartupSilenceAndLocksOntoChirps",
+    "SonarDspTest.StreamProcessorEmitsPeriodicOutputsToSpscRing",
+    "ModuleBSo3Test.IdentitiesNearZeroAndPi",
+    "ModuleBCameraTest.ScalingFallbackCropAndDistortionRoundtrip",
+    "ModuleBImuTest.AsyncMergeGapRepropagateAndFiniteDiffJacobians",
+    "ModuleBKltTest.OptionBAeInvarianceWhiteWallAndFlowExpansion",
+    "ModuleBHomographyTest.SvdRansacAndVisualFiniteDiffJacobians",
+    "ModuleBFrontendTest.InitPlaneSwitchAndNanGuards",
+    "ModuleBTest.VioFrontendMultiframeKeyframesWithImuPruning",
+    "ModuleCTest.ModuleC_ManifoldAndParallelTransport",
+    "ModuleCTest.ModuleC_JacobiansFiniteDiff",
+    "ModuleCTest.ModuleC_SchurFejNullspace4D",
+    "ModuleCTest.ModuleC_DegeneracyRegimes",
+    "ModuleCTest.ModuleC_PlaneSwitchAndPartialReset",
+    "ModuleCTest.ModuleC_GatingAndEskfSign",
+    "ModuleCTest.ModuleC_NonFiniteIngressGuard",
+    "ModuleCTest.RejectNonMonotonicIngressAndRetainLastEstimate",
+    "ModuleCTest.ModuleC_ZeroHeapAllocationHotLoop"
+  ],
+  "core_exit_code": 130,
+  "core_failed_tests": [],
+  "core_leak_sanitizer_environment_error": false,
+  "core_planned_tests": 35,
+  "execution_sha": "a6f8a90a86748ca3041b40ba040951934a5b351d",
+  "golden_exit_code": 1,
+  "golden_gtest_json": {
+    "disabled": 0,
+    "errors": 0,
+    "failures": 0,
+    "name": "AllTests",
+    "tests": 12,
+    "testsuites": [
+      {
+        "disabled": 0,
+        "errors": 0,
+        "failures": 0,
+        "name": "GoldenEquivalenceTest",
+        "tests": 2,
+        "testsuite": [
+          {
+            "classname": "GoldenEquivalenceTest",
+            "file": "/tmp/dista-git/native-core/tests/golden_tests.cpp",
+            "line": 329,
+            "name": "MatchesPythonModuleDChirpAndSweepVectors",
+            "result": "COMPLETED",
+            "status": "RUN",
+            "time": "0.004s",
+            "timestamp": "2026-12-26T01:25:47Z"
+          },
+          {
+            "classname": "GoldenEquivalenceTest",
+            "file": "/tmp/dista-git/native-core/tests/golden_tests.cpp",
+            "line": 402,
+            "name": "MatchesPythonModuleADspPipeline",
+            "result": "COMPLETED",
+            "status": "RUN",
+            "time": "0.066s",
+            "timestamp": "2026-12-26T01:25:47Z"
+          }
+        ],
+        "time": "0.07s",
+        "timestamp": "2026-12-26T01:25:47Z"
+      },
+      {
+        "disabled": 0,
+        "errors": 0,
+        "failures": 0,
+        "name": "ModuleBGoldenTest",
+        "tests": 5,
+        "testsuite": [
+          {
+            "classname": "ModuleBGoldenTest",
+            "file": "/tmp/dista-git/native-core/tests/golden_tests.cpp",
+            "line": 511,
+            "name": "MatchesPythonCameraModel",
+            "result": "COMPLETED",
+            "status": "RUN",
+            "time": "0.065s",
+            "timestamp": "2026-12-26T01:25:47Z"
+          },
+          {
+            "classname": "ModuleBGoldenTest",
+            "file": "/tmp/dista-git/native-core/tests/golden_tests.cpp",
+            "line": 583,
+            "name": "MatchesPythonSo3AndS2",
+            "result": "COMPLETED",
+            "status": "RUN",
+            "time": "0.055s",
+            "timestamp": "2026-12-26T01:25:47Z"
+          },
+          {
+            "classname": "ModuleBGoldenTest",
+            "file": "/tmp/dista-git/native-core/tests/golden_tests.cpp",
+            "line": 649,
+            "name": "MatchesPythonImuPreintegration",
+            "result": "COMPLETED",
+            "status": "RUN",
+            "time": "0.062s",
+            "timestamp": "2026-12-26T01:25:47Z"
+          },
+          {
+            "classname": "ModuleBGoldenTest",
+            "file": "/tmp/dista-git/native-core/tests/golden_tests.cpp",
+            "line": 748,
+            "name": "MatchesPythonVisionKltAndFlow",
+            "result": "COMPLETED",
+            "status": "RUN",
+            "time": "0.07s",
+            "timestamp": "2026-12-26T01:25:47Z"
+          },
+          {
+            "classname": "ModuleBGoldenTest",
+            "file": "/tmp/dista-git/native-core/tests/golden_tests.cpp",
+            "line": 936,
+            "name": "MatchesPythonPlanarHomography",
+            "result": "COMPLETED",
+            "status": "RUN",
+            "time": "0.057s",
+            "timestamp": "2026-12-26T01:25:47Z"
+          }
+        ],
+        "time": "0.312s",
+        "timestamp": "2026-12-26T01:25:47Z"
+      },
+      {
+        "disabled": 0,
+        "errors": 0,
+        "failures": 0,
+        "name": "ModuleCGolden",
+        "tests": 5,
+        "testsuite": [
+          {
+            "classname": "ModuleCGolden",
+            "file": "/tmp/dista-git/native-core/tests/golden_tests.cpp",
+            "line": 1200,
+            "name": "ManifoldAndParallelTransport",
+            "result": "COMPLETED",
+            "status": "RUN",
+            "time": "0.055s",
+            "timestamp": "2026-12-26T01:25:48Z"
+          },
+          {
+            "classname": "ModuleCGolden",
+            "file": "/tmp/dista-git/native-core/tests/golden_tests.cpp",
+            "line": 1299,
+            "name": "FactorsAndJacobians",
+            "result": "COMPLETED",
+            "status": "RUN",
+            "time": "0.058s",
+            "timestamp": "2026-12-26T01:25:48Z"
+          },
+          {
+            "classname": "ModuleCGolden",
+            "file": "/tmp/dista-git/native-core/tests/golden_tests.cpp",
+            "line": 1529,
+            "name": "SwfLmAndSchurFej",
+            "result": "COMPLETED",
+            "status": "RUN",
+            "time": "0.421s",
+            "timestamp": "2026-12-26T01:25:48Z"
+          },
+          {
+            "classname": "ModuleCGolden",
+            "file": "/tmp/dista-git/native-core/tests/golden_tests.cpp",
+            "line": 1639,
+            "name": "SwfPartialReset",
+            "result": "COMPLETED",
+            "status": "RUN",
+            "time": "1.211s",
+            "timestamp": "2026-12-26T01:25:48Z"
+          },
+          {
+            "classname": "ModuleCGolden",
+            "file": "/tmp/dista-git/native-core/tests/golden_tests.cpp",
+            "line": 1693,
+            "name": "AdaptiveEskf",
+            "result": "COMPLETED",
+            "status": "RUN",
+            "time": "0.062s",
+            "timestamp": "2026-12-26T01:25:49Z"
+          }
+        ],
+        "time": "1.809s",
+        "timestamp": "2026-12-26T01:25:48Z"
+      }
+    ],
+    "time": "2.192s",
+    "timestamp": "2026-12-26T01:25:47Z"
+  },
+  "golden_leak_sanitizer_environment_error": true,
+  "interruption_reason": "W=10 benchmark and final clang-tidy TU had not completed at session cutoff; interrupted rather than claiming full gate success.",
+  "kind": "diagnostic_not_official_gate",
+  "native_flags": "ASan+UBSan retained; -O0 -g0 on swf_backend.cpp, core_tests.cpp, golden_tests.cpp only; other objects RelWithDebInfo",
+  "source_tree": "a9a62a1594aeccbb1e10d3c2d777ee5c08ef722e",
+  "standard_build": "GCC cc1plus killed at swf_backend.cpp under concurrent build/simulation"
+}

@@ -15,18 +15,18 @@
 
 | Track | Verdict | Evidence / remaining work |
 |---|---|---|
-| AC-01 — keyframe ingress | Implemented; Python regression PASS | Reject duplicate/backward IDs and timestamps, including repeats after margin; reject invalid IMU values. C++ runtime verification open. |
-| AC-02 — transactional recovery | Implemented; Python regression PASS | Snapshot/rollback; injected Python post-marginalization exception + retry equals control. Native rollback test added; ASan/GTest pending. |
+| AC-01 — keyframe ingress | Implemented; Python regression PASS | Reject duplicate/backward IDs and timestamps, including repeats after margin; reject invalid IMU values. New native ingress regression PASS in lower-optimization diagnostic ASan/UBSan build; official native gate BLOCKED. |
+| AC-02 — transactional recovery | Implemented; Python regression PASS | Snapshot/rollback; injected Python post-marginalization exception + retry equals control. Native rollback regression PASS in diagnostic build; official sanitizer verification OPEN. |
 | AC-03 — non-oracle evaluation | PASS (targeted) | Sensor bootstrap, measured gyro, estimated/calibrated reference, zero initial clock; truth corruption regression. |
-| AC-04 — 700-trial Monte Carlo | BLOCKED | Exact candidate 10 dB smoke: 1/1 successful both, 37 margins, 0 resets; full 100 trials x 7 SNR reports not complete. |
-| AC-05 — harness and audit | FAIL / BLOCKED | Python exact SHA 95 passed, 1 failed (baseline 86 pass, same 1 fail); 4 pre-existing mypy errors; format PASS. Native 40 files format PASS, official build killed. Android SDK missing; audit forbidden until gates pass. |
+| AC-04 — 700-trial Monte Carlo | BLOCKED | Exact candidate: 7/7 SNR smoke cases paired success, 259 margins, 0 resets; 100 × 7 sweep interrupted without a completed level. |
+| AC-05 — harness and audit | FAIL / BLOCKED | Python exact SHA 95 passed, 1 failed (baseline 86 pass, same 1 fail); 4 pre-existing mypy errors; format PASS. Native 40 files format PASS, official build killed; diagnostic 34 core tests + 12 golden tests passed before LSan/unfinished benchmark blockers. Android SDK missing; audit forbidden until gates pass. |
 
 ## 2. Evidence
 
 - Python candidate harness run `20261225T181240Z-eb2010ff`, clean exact SHA above, status FAIL: `format_lint` PASS; `typecheck` FAIL; `unit_test` FAIL. Golden test `test_module_b_golden_vector_determinism_and_size` and four mypy diagnostics reproduce on baseline.
 - New Python regressions: 9/9 passed. Harness/hook self-tests: 27/27 passed.
-- [Exact candidate smoke JSON](evidence/module_c_smoke_20261226.json): seed 20261225, 5 s, 10 Hz, W=10, known temp, sensor bootstrap. SWF 4.69 mm, ESKF 3.48 mm final-distance error; n=1 is NOT statistical evidence.
-- Native official sanitizer build blocked by compiler `Killed`; C++ format PASS, 40 files. Lower-optimization diagnostic build and clang-tidy not yet complete at snapshot.
+- [All seven exact-candidate smoke reports](evidence/module_c_smoke_snr_20261226.json): seed 20261225, 5 s, 10 Hz, W=10, known temp, sensor bootstrap, n=1 at each SNR. Both estimators 7/7 success, 259 SWF margins, zero resets. Full 700-trial sweep BLOCKED (interrupted after ~13 minutes, no completed SNR summary). n=1 is NOT statistical evidence.
+- Native official sanitizer build blocked by compiler `Killed`; C++ format PASS, 40 files. [Diagnostic evidence](evidence/module_c_native_diagnostic_20261226.json): lower-opt ASan/UBSan build succeeded; core GTest 34 completed PASS, W=10 latency benchmark incomplete; golden 12/12 passed but LSan environment fatal (nonzero exit). Benchmark and clang-tidy interrupted at cutoff (exit 130), no full PASS.
 - Android `doctor` BLOCKED: missing Android SDK. Independent audit BLOCKED by harness contract.
 
 ## 3. Handoff (next session)
