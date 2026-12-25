@@ -1,0 +1,16 @@
+{
+  "bootstrap_mode": "sensor",
+  "clock_offset_s": 0.01,
+  "duration_s": 5.0,
+  "keyframe_rate_hz": 10.0,
+  "lm_max_iters": 4,
+  "n_trials": 100,
+  "num_visual_points": 8,
+  "numpy": "2.3.5",
+  "python": "3.12.16",
+  "scipy": "1.17.0",
+  "seed": 20261225,
+  "sha": "39749a1c2dbbebf086b22b3f4625d4463780bc81",
+  "snr_db": 0,
+  "temperature_known": true
+}

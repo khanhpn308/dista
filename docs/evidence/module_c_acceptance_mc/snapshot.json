@@ -1,0 +1,17 @@
+{
+  "by_snr": {
+    "-5": 43,
+    "0": 42,
+    "5": 42,
+    "10": 43,
+    "15": 43,
+    "20": 41,
+    "25": 40
+  },
+  "eskf_success": 294,
+  "failed": 0,
+  "marginalizations": 10878,
+  "resets": 0,
+  "swf_success": 294,
+  "trials_recorded": 294
+}
