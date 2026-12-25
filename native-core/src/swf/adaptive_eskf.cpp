@@ -2,6 +2,7 @@
 
 #include <Eigen/Cholesky>
 #include <Eigen/Eigenvalues>
+#include <Eigen/LU>
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -14,34 +15,13 @@ namespace dista::swf {
 
 namespace {
 
-constexpr int kMaxVisRows = static_cast<int>(kMaxVisualObsPerKf) * 2;
 constexpr double kNsPerSec = 1.0e9;
 constexpr double kMinCov2x2Eval = 1.0e-18;
-
-using MaxVisH = Eigen::Matrix<double, Eigen::Dynamic, kEskfCloneDim, Eigen::ColMajor, kMaxVisRows,
-                              kEskfCloneDim>;
-using MaxVisE = Eigen::Matrix<double, Eigen::Dynamic, 1, Eigen::ColMajor, kMaxVisRows, 1>;
-using MaxVisS = Eigen::Matrix<double, Eigen::Dynamic, Eigen::Dynamic, Eigen::ColMajor, kMaxVisRows,
-                              kMaxVisRows>;
-using MaxVisKt = Eigen::Matrix<double, Eigen::Dynamic, kEskfCloneDim, Eigen::ColMajor, kMaxVisRows,
-                               kEskfCloneDim>;
-using MaxVisK = Eigen::Matrix<double, kEskfCloneDim, Eigen::Dynamic, Eigen::ColMajor, kEskfCloneDim,
-                              kMaxVisRows>;
 
 template <int N>
 void SymmetrizeFixed(Eigen::Matrix<double, N, N>* mat) {
   for (int j = 0; j < N; ++j) {
     for (int i = j + 1; i < N; ++i) {
-      const double avg = 0.5 * ((*mat)(i, j) + (*mat)(j, i));
-      (*mat)(i, j) = avg;
-      (*mat)(j, i) = avg;
-    }
-  }
-}
-
-void SymmetrizeVisS(MaxVisS* mat, int m) {
-  for (int j = 0; j < m; ++j) {
-    for (int i = j + 1; i < m; ++i) {
       const double avg = 0.5 * ((*mat)(i, j) + (*mat)(j, i));
       (*mat)(i, j) = avg;
       (*mat)(j, i) = avg;
@@ -77,16 +57,7 @@ bool PreintIsFinite(const vio::ImuPreintegrationResult& preint) {
 
 }  // namespace
 
-struct AdaptiveEskf::Workspace {
-  MaxVisH h_stack{kMaxVisRows, kEskfCloneDim};
-  MaxVisE e_stack{kMaxVisRows};
-  MaxVisS s_mat{kMaxVisRows, kMaxVisRows};
-  MaxVisKt hp_mat{kMaxVisRows, kEskfCloneDim};
-  MaxVisKt kt_mat{kMaxVisRows, kEskfCloneDim};
-  MaxVisK k_mat{kEskfCloneDim, kMaxVisRows};
-  Eigen::LDLT<MaxVisS> ldlt_s{kMaxVisRows};
-  std::array<Eigen::Matrix2d, kMaxVisualObsPerKf> r_blocks{};
-};
+struct AdaptiveEskf::Workspace {};
 
 AdaptiveEskf::AdaptiveEskf() = default;
 AdaptiveEskf::~AdaptiveEskf() = default;
@@ -572,6 +543,12 @@ int AdaptiveEskf::UpdateVisual(const VisualObservation* observations, std::size_
   const std::size_t max_count = std::min(count, kMaxVisualObsPerKf);
   int num_inliers = 0;
 
+  // Decision Log D-14: exact 25x25 Information-Form Joseph update (Woodbury identity).
+  // Avoids O(M^2) stack/heap innovation matrices while remaining exact for any PSD P25.
+  Eigen::Matrix<double, kEskfCloneDim, kEskfCloneDim> omega_z =
+      Eigen::Matrix<double, kEskfCloneDim, kEskfCloneDim>::Zero();
+  Eigen::Matrix<double, kEskfCloneDim, 1> eta_z = Eigen::Matrix<double, kEskfCloneDim, 1>::Zero();
+
   for (std::size_t i = 0U; i < max_count; ++i) {
     const VisualObservation& obs = observations[i];
     if (!obs.IsValid() || obs.lambda_min < swf_cfg.lambda_th) {
@@ -636,15 +613,14 @@ int AdaptiveEskf::UpdateVisual(const VisualObservation* observations, std::size_
     if (!std::isfinite(huber.weight) || huber.weight <= 0.0) {
       continue;
     }
-    const Eigen::Matrix2d r_eff_l = cov / huber.weight;
-    if (!r_eff_l.allFinite()) {
+    const Eigen::Matrix2d r_eff_inv = huber.weight * cov_inv;
+    if (!r_eff_inv.allFinite()) {
       continue;
     }
 
-    const int row0 = 2 * num_inliers;
-    ws_->h_stack.block<2, kEskfCloneDim>(row0, 0) = h_l;
-    ws_->e_stack.segment<2>(row0) = e_l;
-    ws_->r_blocks[static_cast<std::size_t>(num_inliers)] = r_eff_l;
+    const Eigen::Matrix<double, kEskfCloneDim, 2> ht_r_inv = h_l.transpose() * r_eff_inv;
+    omega_z.noalias() += ht_r_inv * h_l;
+    eta_z.noalias() += ht_r_inv * e_l;
     ++num_inliers;
   }
 
@@ -653,59 +629,35 @@ int AdaptiveEskf::UpdateVisual(const VisualObservation* observations, std::size_
     return 0;
   }
 
-  const int m = 2 * num_inliers;
-  const auto h = ws_->h_stack.topRows(m);
-  const auto e = ws_->e_stack.head(m);
-  auto hp = ws_->hp_mat.topRows(m);
-  auto s = ws_->s_mat.topLeftCorner(m, m);
-  auto kt = ws_->kt_mat.topRows(m);
-  auto k = ws_->k_mat.leftCols(m);
-
-  hp.noalias() = h * p25_;
-  s.noalias() = hp * h.transpose();
-  for (int idx = 0; idx < num_inliers; ++idx) {
-    s.block<2, 2>(2 * idx, 2 * idx) += ws_->r_blocks[static_cast<std::size_t>(idx)];
-  }
-  SymmetrizeVisS(&ws_->s_mat, m);
-  if (!s.allFinite()) {
+  SymmetrizeFixed(&omega_z);
+  const Eigen::Matrix<double, kEskfCloneDim, kEskfCloneDim> eye25 =
+      Eigen::Matrix<double, kEskfCloneDim, kEskfCloneDim>::Identity();
+  Eigen::Matrix<double, kEskfCloneDim, kEskfCloneDim> m_mat = eye25;
+  m_mat.noalias() += p25_ * omega_z;
+  if (!m_mat.allFinite() || !eta_z.allFinite()) {
     last_visual_inliers_ = 0;
     return 0;
   }
 
-  ws_->ldlt_s.compute(s);
-  if (ws_->ldlt_s.info() != Eigen::Success || ws_->ldlt_s.vectorD().minCoeff() <= 0.0) {
+  Eigen::PartialPivLU<Eigen::Matrix<double, kEskfCloneDim, kEskfCloneDim>> lu(m_mat);
+  const Eigen::Matrix<double, kEskfCloneDim, kEskfCloneDim> f_ikh = lu.solve(eye25);
+  if (!f_ikh.allFinite()) {
     last_visual_inliers_ = 0;
     return 0;
   }
 
-  kt = hp;
-  ws_->ldlt_s.solveInPlace(kt);
-  k.noalias() = kt.transpose();
-  if (!k.allFinite()) {
-    last_visual_inliers_ = 0;
-    return 0;
-  }
-
+  Eigen::Matrix<double, kEskfCloneDim, kEskfCloneDim> fp;
+  fp.noalias() = f_ikh * p25_;
   Eigen::Matrix<double, kEskfCloneDim, 1> dx;
-  dx.noalias() = k * e;
+  dx.noalias() = fp * eta_z;
   if (!dx.allFinite()) {
     last_visual_inliers_ = 0;
     return 0;
   }
 
-  Eigen::Matrix<double, kEskfCloneDim, kEskfCloneDim> ikh =
-      Eigen::Matrix<double, kEskfCloneDim, kEskfCloneDim>::Identity();
-  ikh.noalias() -= k * h;
-
-  Eigen::Matrix<double, kEskfCloneDim, kEskfCloneDim> k_r_kt =
-      Eigen::Matrix<double, kEskfCloneDim, kEskfCloneDim>::Zero();
-  for (int idx = 0; idx < num_inliers; ++idx) {
-    const auto k_blk = k.block<kEskfCloneDim, 2>(0, 2 * idx);
-    k_r_kt.noalias() += k_blk * ws_->r_blocks[static_cast<std::size_t>(idx)] * k_blk.transpose();
-  }
-
   Eigen::Matrix<double, kEskfCloneDim, kEskfCloneDim> p_upd;
-  p_upd.noalias() = ikh * p25_ * ikh.transpose() + k_r_kt;
+  p_upd.noalias() = f_ikh * p25_ * f_ikh.transpose() + fp * omega_z * fp.transpose();
+  SymmetrizeFixed(&p_upd);
   const bool updated = InjectAndReset(dx, p_upd, kEskfCloneDim);
   last_visual_inliers_ = updated ? num_inliers : 0;
   return last_visual_inliers_;

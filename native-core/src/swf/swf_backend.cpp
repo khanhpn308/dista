@@ -25,9 +25,8 @@ constexpr std::size_t kMaxAcousticLinks = static_cast<std::size_t>(kMaxWinFrames
 constexpr std::size_t kMaxVisualLinks =
     static_cast<std::size_t>(kMaxWinFrames) * kMaxVisualObsPerKf;
 
-using SolveMaxMat = Eigen::Matrix<double, Eigen::Dynamic, Eigen::Dynamic, Eigen::ColMajor,
-                                  kMaxSwfSolveDim, kMaxSwfSolveDim>;
-using SolveMaxVec = Eigen::Matrix<double, Eigen::Dynamic, 1, Eigen::ColMajor, kMaxSwfSolveDim, 1>;
+using SolveMaxMat = Eigen::MatrixXd;
+using SolveMaxVec = Eigen::VectorXd;
 
 constexpr double kEigenPinvRelFloor = 1.0e-14;
 constexpr double kEigenRelNoiseFloor = 1.0e-13;
@@ -102,11 +101,257 @@ struct LinAlgScratch {
   SolveMaxMat sym{kMaxSwfSolveDim, kMaxSwfSolveDim};
   SolveMaxMat tmp_a{kMaxSwfSolveDim, kMaxSwfSolveDim};
   SolveMaxMat tmp_b{kMaxSwfSolveDim, kMaxSwfSolveDim};
+  SolveMaxMat eig_vecs{kMaxSwfSolveDim, kMaxSwfSolveDim};
   SolveMaxVec vec_a{kMaxSwfSolveDim};
   SolveMaxVec vec_b{kMaxSwfSolveDim};
-  Eigen::LDLT<SolveMaxMat> ldlt{kMaxSwfSolveDim};
-  Eigen::SelfAdjointEigenSolver<SolveMaxMat> eig{kMaxSwfSolveDim};
+  SolveMaxVec eig_vals{kMaxSwfSolveDim};
+  SolveMaxVec eig_sub{kMaxSwfSolveDim};
+  Eigen::LDLT<Eigen::MatrixXd> ldlt_m15{kKeyframeStateDim};
+  std::array<Eigen::LDLT<Eigen::MatrixXd>, kMaxWinFrames + 1> ldlt_by_win{};
+  std::array<bool, kMaxWinFrames + 1> ldlt_ready{};
+  Eigen::LDLT<Eigen::MatrixXd> ldlt_dyn{};
+
+  void InitLdltPool(int max_win) {
+    ldlt_m15.compute(Eigen::MatrixXd::Identity(kKeyframeStateDim, kKeyframeStateDim));
+    ldlt_ready.fill(false);
+    const int capped = std::min(max_win, kMaxWinFrames);
+    for (int w = 1; w <= capped; ++w) {
+      const int dim = kKeyframeStateDim * w + kGlobalStateDim;
+      ldlt_by_win[static_cast<std::size_t>(w)].compute(Eigen::MatrixXd::Identity(dim, dim));
+      ldlt_ready[static_cast<std::size_t>(w)] = true;
+    }
+  }
+
+  Eigen::LDLT<Eigen::MatrixXd>& LdltForDim(int n) {
+    if (n == kKeyframeStateDim) {
+      return ldlt_m15;
+    }
+    if (n > kGlobalStateDim && (n - kGlobalStateDim) % kKeyframeStateDim == 0) {
+      const int w = (n - kGlobalStateDim) / kKeyframeStateDim;
+      if (w >= 1 && w <= kMaxWinFrames && ldlt_ready[static_cast<std::size_t>(w)]) {
+        return ldlt_by_win[static_cast<std::size_t>(w)];
+      }
+    }
+    return ldlt_dyn;
+  }
 };
+
+// Self-contained symmetric eigendecomposition (Householder tred2 + implicit-shift QL tql2)
+// sorted in ascending eigenvalue order. Strictly zero heap allocation and < 1 KB stack.
+// Writes eigenvectors into sc->eig_vecs.topLeftCorner(n, n) (columns) and eigenvalues into
+// sc->eig_vals.head(n).
+bool SymEigAscendingInPlace(const SolveMaxMat& mat, int n, LinAlgScratch* sc) {
+  if (n <= 0 || n > kMaxSwfSolveDim || sc == nullptr) {
+    return false;
+  }
+  auto& z = sc->eig_vecs;
+  auto& d = sc->eig_vals;
+  auto& e = sc->eig_sub;
+
+  for (int j = 0; j < n; ++j) {
+    z(j, j) = mat(j, j);
+    for (int i = j + 1; i < n; ++i) {
+      const double avg = 0.5 * (mat(i, j) + mat(j, i));
+      z(i, j) = avg;
+      z(j, i) = avg;
+    }
+  }
+  if (n == 1) {
+    d(0) = z(0, 0);
+    e(0) = 0.0;
+    z(0, 0) = 1.0;
+    return std::isfinite(d(0));
+  }
+
+  // 1. Householder reduction to tridiagonal form (tred2).
+  for (int j = 0; j < n; ++j) {
+    d(j) = z(n - 1, j);
+  }
+  for (int i = n - 1; i > 0; --i) {
+    double scale = 0.0;
+    double h = 0.0;
+    for (int k = 0; k < i; ++k) {
+      scale += std::fabs(d(k));
+    }
+    if (scale == 0.0) {
+      e(i) = d(i - 1);
+      for (int j = 0; j < i; ++j) {
+        d(j) = z(i - 1, j);
+        z(i, j) = 0.0;
+        z(j, i) = 0.0;
+      }
+    } else {
+      for (int k = 0; k < i; ++k) {
+        d(k) /= scale;
+        h += d(k) * d(k);
+      }
+      double f = d(i - 1);
+      double g = std::sqrt(h);
+      if (f > 0.0) {
+        g = -g;
+      }
+      e(i) = scale * g;
+      h -= f * g;
+      d(i - 1) = f - g;
+      for (int j = 0; j < i; ++j) {
+        e(j) = 0.0;
+      }
+      for (int j = 0; j < i; ++j) {
+        f = d(j);
+        z(j, i) = f;
+        g = e(j) + z(j, j) * f;
+        for (int k = j + 1; k < i; ++k) {
+          g += z(k, j) * d(k);
+          e(k) += z(k, j) * f;
+        }
+        e(j) = g;
+      }
+      f = 0.0;
+      for (int j = 0; j < i; ++j) {
+        e(j) /= h;
+        f += e(j) * d(j);
+      }
+      const double hh = f / (h + h);
+      for (int j = 0; j < i; ++j) {
+        e(j) -= hh * d(j);
+      }
+      for (int j = 0; j < i; ++j) {
+        f = d(j);
+        g = e(j);
+        for (int k = j; k < i; ++k) {
+          z(k, j) -= (f * e(k) + g * d(k));
+        }
+        d(j) = z(i - 1, j);
+        z(i, j) = 0.0;
+      }
+    }
+    d(i) = h;
+  }
+  for (int i = 0; i < n - 1; ++i) {
+    z(n - 1, i) = z(i, i);
+    z(i, i) = 1.0;
+    const double h = d(i + 1);
+    if (h != 0.0) {
+      for (int k = 0; k <= i; ++k) {
+        d(k) = z(k, i + 1) / h;
+      }
+      for (int j = 0; j <= i; ++j) {
+        double g = 0.0;
+        for (int k = 0; k <= i; ++k) {
+          g += z(k, i + 1) * z(k, j);
+        }
+        for (int k = 0; k <= i; ++k) {
+          z(k, j) -= g * d(k);
+        }
+      }
+    }
+    for (int k = 0; k <= i; ++k) {
+      z(k, i + 1) = 0.0;
+    }
+  }
+  for (int j = 0; j < n; ++j) {
+    d(j) = z(n - 1, j);
+    z(n - 1, j) = 0.0;
+  }
+  z(n - 1, n - 1) = 1.0;
+  e(0) = 0.0;
+
+  // 2. Implicit-shift symmetric tridiagonal QL algorithm (tql2).
+  for (int i = 1; i < n; ++i) {
+    e(i - 1) = e(i);
+  }
+  e(n - 1) = 0.0;
+
+  double f = 0.0;
+  double tst1 = 0.0;
+  const double eps = std::numeric_limits<double>::epsilon();
+  constexpr int kMaxQlIters = 60;
+
+  for (int l = 0; l < n; ++l) {
+    tst1 = std::max(tst1, std::fabs(d(l)) + std::fabs(e(l)));
+    int m = l;
+    while (m < n) {
+      if (std::fabs(e(m)) <= eps * tst1) {
+        break;
+      }
+      ++m;
+    }
+    if (m > l) {
+      int iter = 0;
+      do {
+        if (++iter > kMaxQlIters) {
+          return false;
+        }
+        double g = d(l);
+        double p = (d(l + 1) - g) / (2.0 * e(l));
+        double r = std::hypot(p, 1.0);
+        if (p < 0.0) {
+          r = -r;
+        }
+        d(l) = e(l) / (p + r);
+        d(l + 1) = e(l) * (p + r);
+        const double dl1 = d(l + 1);
+        double h = g - d(l);
+        for (int i = l + 2; i < n; ++i) {
+          d(i) -= h;
+        }
+        f += h;
+
+        p = d(m);
+        double c = 1.0;
+        double c2 = c;
+        double c3 = c;
+        const double el1 = e(l + 1);
+        double s = 0.0;
+        double s2 = 0.0;
+        for (int i = m - 1; i >= l; --i) {
+          c3 = c2;
+          c2 = c;
+          s2 = s;
+          g = c * e(i);
+          h = c * p;
+          r = std::hypot(p, e(i));
+          e(i + 1) = s * r;
+          s = e(i) / r;
+          c = p / r;
+          p = c * d(i) - s * g;
+          d(i + 1) = h + s * (c * g + s * d(i));
+          for (int k = 0; k < n; ++k) {
+            h = z(k, i + 1);
+            z(k, i + 1) = s * z(k, i) + c * h;
+            z(k, i) = c * z(k, i) - s * h;
+          }
+        }
+        p = -s * s2 * c3 * el1 * e(l) / dl1;
+        e(l) = s * p;
+        d(l) = c * p;
+      } while (std::fabs(e(l)) > eps * tst1);
+    }
+    d(l) += f;
+    e(l) = 0.0;
+  }
+
+  // 3. Sort eigenvalues ascending (selection sort keeps eigenvectors paired).
+  for (int i = 0; i < n - 1; ++i) {
+    int k_min = i;
+    double p_min = d(i);
+    for (int j = i + 1; j < n; ++j) {
+      if (d(j) < p_min) {
+        k_min = j;
+        p_min = d(j);
+      }
+    }
+    if (k_min != i) {
+      d(k_min) = d(i);
+      d(i) = p_min;
+      for (int r = 0; r < n; ++r) {
+        std::swap(z(r, i), z(r, k_min));
+      }
+    }
+  }
+
+  return d.head(n).allFinite() && z.topLeftCorner(n, n).allFinite();
+}
 
 void SymmetrizeInPlace(SwfMaxMat* mat, int n) {
   for (int j = 0; j < n; ++j) {
@@ -129,7 +374,6 @@ void SymmetrizeSolveInPlace(SolveMaxMat* mat, int n) {
 }
 
 void SymmetrizeFromRef(const Eigen::Ref<const Eigen::MatrixXd>& src, SolveMaxMat* dst, int n) {
-  dst->resize(n, n);
   for (int j = 0; j < n; ++j) {
     (*dst)(j, j) = src(j, j);
     for (int i = j + 1; i < n; ++i) {
@@ -145,7 +389,6 @@ bool SafeSymSolveVecInPlace(const SolveMaxMat& mat, int n, const SolveMaxVec& rh
   if (n <= 0 || n > kMaxSwfSolveDim) {
     return false;
   }
-  sc->sym.resize(n, n);
   for (int j = 0; j < n; ++j) {
     sc->sym(j, j) = mat(j, j);
     for (int i = j + 1; i < n; ++i) {
@@ -154,32 +397,36 @@ bool SafeSymSolveVecInPlace(const SolveMaxMat& mat, int n, const SolveMaxVec& rh
       sc->sym(j, i) = avg;
     }
   }
-  sc->eig.compute(sc->sym.topLeftCorner(n, n));
-  if (sc->eig.info() != Eigen::Success) {
-    return false;
-  }
-  const auto& evals = sc->eig.eigenvalues();
-  const auto& evecs = sc->eig.eigenvectors();
-  if (!evals.allFinite() || !evecs.allFinite()) {
-    return false;
-  }
 
-  const double min_eval = evals(0);
-  const double max_eval = evals(n - 1);
-  const double tol = std::max(
-      {svd_eps * 1.0e-4, kEigenPinvRelFloor, std::max(0.0, max_eval) * kEigenRelNoiseFloor});
-  out->resize(n);
-  if (min_eval > tol && max_eval / min_eval < kEigenCondThreshold) {
-    sc->ldlt.compute(sc->sym.topLeftCorner(n, n));
-    if (sc->ldlt.info() == Eigen::Success && sc->ldlt.vectorD().minCoeff() > 0.0) {
+  // Fast path: pre-allocated Eigen::LDLT for well-conditioned SPD systems (zero heap alloc).
+  Eigen::LDLT<Eigen::MatrixXd>& ldlt = sc->LdltForDim(n);
+  ldlt.compute(sc->sym.topLeftCorner(n, n));
+  if (ldlt.info() == Eigen::Success) {
+    const auto d_vec = ldlt.vectorD();
+    const double min_d = d_vec.minCoeff();
+    const double max_d = d_vec.maxCoeff();
+    const double tol_d = std::max(
+        {svd_eps * 1.0e-4, kEigenPinvRelFloor, std::max(0.0, max_d) * kEigenRelNoiseFloor});
+    if (std::isfinite(min_d) && std::isfinite(max_d) && min_d > tol_d &&
+        max_d / min_d < kEigenCondThreshold) {
       out->head(n) = rhs.head(n);
       auto sol_head = out->head(n);
-      sc->ldlt.solveInPlace(sol_head);
+      ldlt.solveInPlace(sol_head);
       if (out->head(n).allFinite()) {
         return true;
       }
     }
   }
+
+  // Robust fallback: zero-alloc symmetric eigendecomposition pseudoinverse.
+  if (!SymEigAscendingInPlace(sc->sym, n, sc)) {
+    return false;
+  }
+  const auto evals = sc->eig_vals.head(n);
+  const auto evecs = sc->eig_vecs.topLeftCorner(n, n);
+  const double max_eval = evals(n - 1);
+  const double tol = std::max(
+      {svd_eps * 1.0e-4, kEigenPinvRelFloor, std::max(0.0, max_eval) * kEigenRelNoiseFloor});
 
   int first_keep = 0;
   while (first_keep < n && evals(first_keep) <= tol) {
@@ -190,7 +437,6 @@ bool SafeSymSolveVecInPlace(const SolveMaxMat& mat, int n, const SolveMaxVec& rh
     return true;
   }
 
-  sc->vec_a.resize(n);
   sc->vec_a.head(n).noalias() = evecs.transpose() * rhs.head(n);
   for (int i = 0; i < first_keep; ++i) {
     sc->vec_a(i) = 0.0;
@@ -207,24 +453,11 @@ bool SafeSymInvInPlace(const SolveMaxMat& mat, int n, double min_eval, LinAlgScr
   if (n <= 0 || n > kMaxSwfSolveDim) {
     return false;
   }
-  sc->sym.resize(n, n);
-  for (int j = 0; j < n; ++j) {
-    sc->sym(j, j) = mat(j, j);
-    for (int i = j + 1; i < n; ++i) {
-      const double avg = 0.5 * (mat(i, j) + mat(j, i));
-      sc->sym(i, j) = avg;
-      sc->sym(j, i) = avg;
-    }
-  }
-  sc->eig.compute(sc->sym.topLeftCorner(n, n));
-  if (sc->eig.info() != Eigen::Success) {
+  if (!SymEigAscendingInPlace(mat, n, sc)) {
     return false;
   }
-  const auto& evals = sc->eig.eigenvalues();
-  const auto& evecs = sc->eig.eigenvectors();
-  if (!evals.allFinite() || !evecs.allFinite()) {
-    return false;
-  }
+  const auto evals = sc->eig_vals.head(n);
+  const auto evecs = sc->eig_vecs.topLeftCorner(n, n);
 
   const double max_eval = evals(n - 1);
   const double eff_min = std::max(min_eval, std::max(0.0, max_eval) * kEigenRelNoiseFloor);
@@ -232,14 +465,12 @@ bool SafeSymInvInPlace(const SolveMaxMat& mat, int n, double min_eval, LinAlgScr
   while (first_keep < n && evals(first_keep) <= eff_min) {
     ++first_keep;
   }
-  out->resize(n, n);
   if (first_keep >= n) {
     out->topLeftCorner(n, n).setZero();
     return true;
   }
 
   const int num_keep = n - first_keep;
-  sc->tmp_a.resize(n, num_keep);
   for (int k = 0; k < num_keep; ++k) {
     const int idx = first_keep + k;
     sc->tmp_a.col(k).head(n) = evecs.col(idx) * (1.0 / evals(idx));
@@ -356,22 +587,16 @@ bool MarginalizeSchurFejCore(const SolveMaxMat& lam_sym, const SolveMaxVec& g_fu
   }
   SwfMaxMat& lambda_p = out->lambda_p_trunc;
   SolveMaxVec& g_p = sc->vec_b;
-  lambda_p.resize(r_dim, r_dim);
-  g_p.resize(r_dim);
 
   if (m_dim == 0) {
     lambda_p.topLeftCorner(r_dim, r_dim) = lam_sym.topLeftCorner(r_dim, r_dim);
     g_p.head(r_dim) = g_full.head(r_dim);
   } else {
-    // Use sc->sym and sc->eig/ldlt directly, placing X_mat in out->h_p and y_vec in out->r_p0
-    // (both guaranteed to fit kMaxSwfDim when dim <= kMaxSwfSolveDim and r_dim <= kMaxSwfDim).
     if (m_dim > kMaxSwfDim) {
       return false;
     }
-    sc->tmp_b.resize(m_dim, r_dim);
     sc->tmp_b.topLeftCorner(m_dim, r_dim) = lam_sym.block(0, m_dim, m_dim, r_dim);
 
-    sc->sym.resize(m_dim, m_dim);
     for (int j = 0; j < m_dim; ++j) {
       sc->sym(j, j) = lam_sym(j, j);
       for (int i = j + 1; i < m_dim; ++i) {
@@ -380,37 +605,36 @@ bool MarginalizeSchurFejCore(const SolveMaxMat& lam_sym, const SolveMaxVec& g_fu
         sc->sym(j, i) = avg;
       }
     }
-    sc->eig.compute(sc->sym.topLeftCorner(m_dim, m_dim));
-    if (sc->eig.info() != Eigen::Success) {
-      return false;
-    }
-    const auto& evals_m = sc->eig.eigenvalues();
-    const auto& evecs_m = sc->eig.eigenvectors();
-    if (!evals_m.allFinite() || !evecs_m.allFinite()) {
-      return false;
-    }
-
-    const double min_eval_m = evals_m(0);
-    const double max_eval_m = evals_m(m_dim - 1);
-    const double tol = std::max(
-        {svd_eps * 1.0e-4, kEigenPinvRelFloor, std::max(0.0, max_eval_m) * kEigenRelNoiseFloor});
-    out->h_p.resize(m_dim, r_dim);
-    out->r_p0.resize(m_dim);
     bool used_ldlt = false;
-    if (min_eval_m > tol && max_eval_m / min_eval_m < kEigenCondThreshold) {
-      sc->ldlt.compute(sc->sym.topLeftCorner(m_dim, m_dim));
-      if (sc->ldlt.info() == Eigen::Success && sc->ldlt.vectorD().minCoeff() > 0.0) {
+    Eigen::LDLT<Eigen::MatrixXd>& ldlt = sc->LdltForDim(m_dim);
+    ldlt.compute(sc->sym.topLeftCorner(m_dim, m_dim));
+    if (ldlt.info() == Eigen::Success) {
+      const auto d_m = ldlt.vectorD();
+      const double min_dm = d_m.minCoeff();
+      const double max_dm = d_m.maxCoeff();
+      const double tol_dm = std::max(
+          {svd_eps * 1.0e-4, kEigenPinvRelFloor, std::max(0.0, max_dm) * kEigenRelNoiseFloor});
+      if (std::isfinite(min_dm) && std::isfinite(max_dm) && min_dm > tol_dm &&
+          max_dm / min_dm < kEigenCondThreshold) {
         out->h_p.topLeftCorner(m_dim, r_dim) = sc->tmp_b.topLeftCorner(m_dim, r_dim);
         auto h_blk = out->h_p.topLeftCorner(m_dim, r_dim);
-        sc->ldlt.solveInPlace(h_blk);
+        ldlt.solveInPlace(h_blk);
         out->r_p0.head(m_dim) = g_full.head(m_dim);
         auto r_blk = out->r_p0.head(m_dim);
-        sc->ldlt.solveInPlace(r_blk);
+        ldlt.solveInPlace(r_blk);
         used_ldlt =
             out->h_p.topLeftCorner(m_dim, r_dim).allFinite() && out->r_p0.head(m_dim).allFinite();
       }
     }
     if (!used_ldlt) {
+      if (!SymEigAscendingInPlace(sc->sym, m_dim, sc)) {
+        return false;
+      }
+      const auto evals_m = sc->eig_vals.head(m_dim);
+      const auto evecs_m = sc->eig_vecs.topLeftCorner(m_dim, m_dim);
+      const double max_eval_m = evals_m(m_dim - 1);
+      const double tol = std::max(
+          {svd_eps * 1.0e-4, kEigenPinvRelFloor, std::max(0.0, max_eval_m) * kEigenRelNoiseFloor});
       int first_keep_m = 0;
       while (first_keep_m < m_dim && evals_m(first_keep_m) <= tol) {
         ++first_keep_m;
@@ -419,10 +643,8 @@ bool MarginalizeSchurFejCore(const SolveMaxMat& lam_sym, const SolveMaxVec& g_fu
         out->h_p.topLeftCorner(m_dim, r_dim).setZero();
         out->r_p0.head(m_dim).setZero();
       } else {
-        sc->tmp_a.resize(m_dim, r_dim);
         sc->tmp_a.topLeftCorner(m_dim, r_dim).noalias() =
             evecs_m.transpose() * sc->tmp_b.topLeftCorner(m_dim, r_dim);
-        sc->vec_a.resize(m_dim);
         sc->vec_a.head(m_dim).noalias() = evecs_m.transpose() * g_full.head(m_dim);
         for (int i = 0; i < first_keep_m; ++i) {
           sc->tmp_a.row(i).head(r_dim).setZero();
@@ -452,17 +674,12 @@ bool MarginalizeSchurFejCore(const SolveMaxMat& lam_sym, const SolveMaxVec& g_fu
         sc->tmp_b.topLeftCorner(m_dim, r_dim).transpose() * out->r_p0.head(m_dim);
   }
 
-  sc->eig.compute(lambda_p.topLeftCorner(r_dim, r_dim));
-  if (sc->eig.info() != Eigen::Success) {
+  if (!SymEigAscendingInPlace(lambda_p, r_dim, sc)) {
     return false;
   }
-  const auto& evals = sc->eig.eigenvalues();
-  const auto& evecs = sc->eig.eigenvectors();
-  if (!evals.allFinite() || !evecs.allFinite()) {
-    return false;
-  }
+  const auto evals = sc->eig_vals.head(r_dim);
+  const auto evecs = sc->eig_vecs.topLeftCorner(r_dim, r_dim);
 
-  out->eigenvalues.resize(r_dim);
   out->eigenvalues.head(r_dim) = evals;
 
   const double max_eval_p = evals(r_dim - 1);
@@ -477,28 +694,20 @@ bool MarginalizeSchurFejCore(const SolveMaxMat& lam_sym, const SolveMaxVec& g_fu
   out->num_kept = num_kept;
 
   if (num_kept > 0) {
-    out->h_p.resize(num_kept, r_dim);
-    out->r_p0.resize(num_kept);
     for (int k = 0; k < num_kept; ++k) {
       const int idx = first_keep + k;
       const double sqrt_e = std::sqrt(evals(idx));
       out->h_p.row(k).head(r_dim) = sqrt_e * evecs.col(idx).transpose();
       out->r_p0(k) = evecs.col(idx).dot(g_p.head(r_dim)) / sqrt_e;
     }
-    out->lambda_p_trunc.resize(r_dim, r_dim);
     out->lambda_p_trunc.topLeftCorner(r_dim, r_dim).noalias() =
         out->h_p.topLeftCorner(num_kept, r_dim).transpose() *
         out->h_p.topLeftCorner(num_kept, r_dim);
     SymmetrizeInPlace(&out->lambda_p_trunc, r_dim);
-    out->g_p_trunc.resize(r_dim);
     out->g_p_trunc.head(r_dim).noalias() =
         out->h_p.topLeftCorner(num_kept, r_dim).transpose() * out->r_p0.head(num_kept);
   } else {
-    out->h_p.resize(0, r_dim);
-    out->r_p0.resize(0);
-    out->lambda_p_trunc.resize(r_dim, r_dim);
     out->lambda_p_trunc.topLeftCorner(r_dim, r_dim).setZero();
-    out->g_p_trunc.resize(r_dim);
     out->g_p_trunc.head(r_dim).setZero();
   }
 
@@ -624,19 +833,12 @@ void StorePriorFromSchur(const SchurFejOutput& schur, const std::int64_t* lin_id
                          const Eigen::Ref<const Eigen::VectorXd>& g_p, PriorFactor* dst) {
   const int r_dim = schur.r_dim;
   const int num_kept = schur.num_kept;
-  dst->lambda_p.resize(r_dim, r_dim);
   dst->lambda_p.topLeftCorner(r_dim, r_dim) = schur.lambda_p_trunc.topLeftCorner(r_dim, r_dim);
-  dst->g_p.resize(r_dim);
   dst->g_p.head(r_dim) = g_p.head(r_dim);
-  dst->h_p.resize(num_kept, r_dim);
   if (num_kept > 0) {
     dst->h_p.topLeftCorner(num_kept, r_dim) = schur.h_p.topLeftCorner(num_kept, r_dim);
-  }
-  dst->r_p0.resize(num_kept);
-  if (num_kept > 0) {
     dst->r_p0.head(num_kept) = r_p0.head(num_kept);
   }
-  dst->eigenvalues.resize(r_dim);
   dst->eigenvalues.head(r_dim) = schur.eigenvalues.head(r_dim);
   dst->num_zeroed = schur.num_zeroed;
   dst->dim = r_dim;
@@ -686,11 +888,31 @@ bool MarginalizeSchurFej(const Eigen::Ref<const Eigen::MatrixXd>& lambda_full,
   }
 
   auto scratch = std::make_unique<LinAlgScratch>();
-  auto lam_sym = std::make_unique<SolveMaxMat>(dim, dim);
+  auto lam_sym = std::make_unique<SolveMaxMat>(kMaxSwfSolveDim, kMaxSwfSolveDim);
   SymmetrizeFromRef(lambda_full, lam_sym.get(), dim);
-  auto g_buf = std::make_unique<SolveMaxVec>(dim);
+  auto g_buf = std::make_unique<SolveMaxVec>(kMaxSwfSolveDim);
   g_buf->head(dim) = g_full;
-  return MarginalizeSchurFejCore(*lam_sym, *g_buf, dim, m_dim, svd_eps, scratch.get(), out);
+  auto tmp = std::make_unique<SchurFejOutput>();
+  tmp->lambda_p_trunc.resize(kMaxSwfDim, kMaxSwfDim);
+  tmp->g_p_trunc.resize(kMaxSwfDim);
+  tmp->h_p.resize(kMaxSwfDim, kMaxSwfDim);
+  tmp->r_p0.resize(kMaxSwfDim);
+  tmp->eigenvalues.resize(kMaxSwfDim);
+  if (!MarginalizeSchurFejCore(*lam_sym, *g_buf, dim, m_dim, svd_eps, scratch.get(), tmp.get())) {
+    return false;
+  }
+  const int r_dim = tmp->r_dim;
+  const int num_kept = tmp->num_kept;
+  out->lambda_p_trunc = tmp->lambda_p_trunc.topLeftCorner(r_dim, r_dim);
+  out->g_p_trunc = tmp->g_p_trunc.head(r_dim);
+  out->h_p = tmp->h_p.topLeftCorner(num_kept, r_dim);
+  out->r_p0 = tmp->r_p0.head(num_kept);
+  out->eigenvalues = tmp->eigenvalues.head(r_dim);
+  out->num_zeroed = tmp->num_zeroed;
+  out->r_dim = r_dim;
+  out->num_kept = num_kept;
+  out->valid = tmp->valid;
+  return true;
 }
 
 bool BuildGaugeNullspace(const vio::PoseState* states, int num_states, const PlaneState& plane,
@@ -905,6 +1127,21 @@ struct SwfBackend::Workspace {
   SchurFejOutput schur_out{};
   LinAlgScratch linalg{};
 
+  Workspace() {
+    for (auto& prior : priors) {
+      prior.lambda_p.resize(kMaxSwfDim, kMaxSwfDim);
+      prior.g_p.resize(kMaxSwfDim);
+      prior.h_p.resize(kMaxSwfDim, kMaxSwfDim);
+      prior.r_p0.resize(kMaxSwfDim);
+      prior.eigenvalues.resize(kMaxSwfDim);
+    }
+    schur_out.lambda_p_trunc.resize(kMaxSwfDim, kMaxSwfDim);
+    schur_out.g_p_trunc.resize(kMaxSwfDim);
+    schur_out.h_p.resize(kMaxSwfDim, kMaxSwfDim);
+    schur_out.r_p0.resize(kMaxSwfDim);
+    schur_out.eigenvalues.resize(kMaxSwfDim);
+  }
+
   // Subsystem selection buffers for MarginalizeOld.
   std::array<std::int64_t, kMaxWinFrames> sub_frame_ids{};
   std::array<std::int64_t, kMaxWinFrames> kept_ids{};
@@ -1039,9 +1276,7 @@ bool AssembleSystem(const SwfConfig& cfg, SwfBackend::Workspace* ws, const std::
   const int off_g = kKeyframeStateDim * num_frames;
 
   out->dim = dim;
-  out->hessian.resize(dim, dim);
   out->hessian.topLeftCorner(dim, dim).setZero();
-  out->gradient.resize(dim);
   out->gradient.head(dim).setZero();
 
   double cost = 0.0;
@@ -1100,7 +1335,6 @@ bool AssembleSystem(const SwfConfig& cfg, SwfBackend::Workspace* ws, const std::
       cost += ws->r_p.head(np).squaredNorm();
 
       ws->g_p_tmp.head(num_p_idx).noalias() = hp.transpose() * ws->r_p.head(np);
-      ws->ht_h.resize(num_p_idx, num_p_idx);
       ws->ht_h.topLeftCorner(num_p_idx, num_p_idx).noalias() = hp.transpose() * hp;
 
       for (int c = 0; c < num_p_idx; ++c) {
@@ -1336,7 +1570,6 @@ bool BuildInitialAnchorPrior(const SwfConfig& cfg, SwfBackend::Workspace* ws, st
                              PriorFactor* out_prior) {
   constexpr int kDim = kKeyframeStateDim + kGlobalStateDim;
   SolveMaxMat& lam_p = ws->sys_bufs[0].hessian;
-  lam_p.resize(kDim, kDim);
   lam_p.topLeftCorner<kDim, kDim>().setZero();
 
   const Eigen::Vector3d e_z(0.0, 0.0, 1.0);
@@ -1357,7 +1590,6 @@ bool BuildInitialAnchorPrior(const SwfConfig& cfg, SwfBackend::Workspace* ws, st
   lam_p(18, 18) = 1.0 / (cfg.sigma_dt_prior_s * cfg.sigma_dt_prior_s);
 
   SolveMaxVec& g_p = ws->sys_bufs[0].gradient;
-  g_p.resize(kDim);
   g_p.head(kDim).setZero();
   if (!MarginalizeSchurFejCore(lam_p, g_p, kDim, 0, cfg.fej_svd_eps, &ws->linalg, &ws->schur_out)) {
     return false;
@@ -1486,13 +1718,11 @@ bool SolveLm(const SwfConfig& cfg, SwfBackend::Workspace* ws, int* out_cur_sys_i
     SystemBuffer& cand_eval = ws->sys_bufs[static_cast<std::size_t>(cand_idx)];
     const int dim = cur.dim;
 
-    ws->a_mat.resize(dim, dim);
     ws->a_mat.topLeftCorner(dim, dim) = cur.hessian.topLeftCorner(dim, dim);
     for (int i = 0; i < dim; ++i) {
       const double diag_damped = std::max(cur.hessian(i, i), cfg.lm_damp_floor);
       ws->a_mat(i, i) += lam * diag_damped;
     }
-    ws->neg_grad.resize(dim);
     ws->neg_grad.head(dim) = -cur.gradient.head(dim);
 
     num_iters = it + 1;
@@ -1518,7 +1748,6 @@ bool SolveLm(const SwfConfig& cfg, SwfBackend::Workspace* ws, int* out_cur_sys_i
       continue;
     }
 
-    ws->hv_vec.resize(dim);
     ws->hv_vec.head(dim).noalias() = cur.hessian.topLeftCorner(dim, dim) * ws->dx_vec.head(dim);
     const double pred_red = -cur.gradient.head(dim).dot(ws->dx_vec.head(dim)) -
                             0.5 * ws->dx_vec.head(dim).dot(ws->hv_vec.head(dim));
@@ -1675,8 +1904,6 @@ bool MarginalizeOld(const SwfConfig& cfg, SwfBackend::Workspace* ws) {
   off_dx += kGlobalStateDim;
 
   const int num_kept = ws->schur_out.num_kept;
-  ws->r_p.resize(num_kept);
-  ws->g_p_tmp.resize(off_dx);
   if (num_kept > 0) {
     ws->r_p.head(num_kept) = ws->schur_out.r_p0.head(num_kept);
     ws->r_p.head(num_kept).noalias() -=
@@ -1836,6 +2063,7 @@ bool SwfBackend::Init(const SwfConfig& cfg) {
   }
   cfg_ = cfg;
   ws_ = std::make_unique<Workspace>();
+  ws_->linalg.InitLdltPool(std::min(cfg.window_size + 1, kMaxWinFrames));
   initialized_ = false;
   return true;
 }
@@ -2036,7 +2264,6 @@ bool SwfBackend::PartialReset(ResetReason reason, const AcousticPacket* sonar_pa
 
   constexpr int kDimNew = kKeyframeStateDim + kGlobalStateDim;
   SolveMaxMat& lam_new = ws_->sys_bufs[0].hessian;
-  lam_new.resize(kDimNew, kDimNew);
   lam_new.topLeftCorner<kDimNew, kDimNew>().setZero();
   const std::array<int, 16> idx16_new = {0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 18};
   for (int c = 0; c < 16; ++c) {
@@ -2050,7 +2277,6 @@ bool SwfBackend::PartialReset(ResetReason reason, const AcousticPacket* sonar_pa
   lam_new(17, 17) = 1.0 / (d_prior_sigma_m * d_prior_sigma_m);
 
   SolveMaxVec& g_new = ws_->sys_bufs[0].gradient;
-  g_new.resize(kDimNew);
   g_new.head(kDimNew).setZero();
   if (!MarginalizeSchurFejCore(lam_new, g_new, kDimNew, 0, cfg_.fej_svd_eps, &ws_->linalg,
                                &ws_->schur_out)) {

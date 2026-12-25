@@ -11,9 +11,8 @@
 
 namespace dista::swf {
 
-using SwfMaxMat =
-    Eigen::Matrix<double, Eigen::Dynamic, Eigen::Dynamic, Eigen::ColMajor, kMaxSwfDim, kMaxSwfDim>;
-using SwfMaxVec = Eigen::Matrix<double, Eigen::Dynamic, 1, Eigen::ColMajor, kMaxSwfDim, 1>;
+using SwfMaxMat = Eigen::MatrixXd;
+using SwfMaxVec = Eigen::VectorXd;
 
 enum class GatingRejectReason : std::uint8_t {
   kNone = 0,
@@ -27,11 +26,11 @@ enum class GatingRejectReason : std::uint8_t {
 };
 
 struct PriorFactor {
-  SwfMaxMat lambda_p = SwfMaxMat(0, 0);
-  SwfMaxVec g_p = SwfMaxVec(0);
-  SwfMaxMat h_p = SwfMaxMat(0, 0);
-  SwfMaxVec r_p0 = SwfMaxVec(0);
-  SwfMaxVec eigenvalues = SwfMaxVec(0);
+  SwfMaxMat lambda_p = SwfMaxMat();
+  SwfMaxVec g_p = SwfMaxVec();
+  SwfMaxMat h_p = SwfMaxMat();
+  SwfMaxVec r_p0 = SwfMaxVec();
+  SwfMaxVec eigenvalues = SwfMaxVec();
   int num_zeroed = 0;
   int dim = 0;
   int num_kept = 0;
@@ -60,11 +59,11 @@ struct GatingResult {
 };
 
 struct SchurFejOutput {
-  SwfMaxMat lambda_p_trunc = SwfMaxMat(0, 0);
-  SwfMaxVec g_p_trunc = SwfMaxVec(0);
-  SwfMaxMat h_p = SwfMaxMat(0, 0);
-  SwfMaxVec r_p0 = SwfMaxVec(0);
-  SwfMaxVec eigenvalues = SwfMaxVec(0);
+  SwfMaxMat lambda_p_trunc = SwfMaxMat();
+  SwfMaxVec g_p_trunc = SwfMaxVec();
+  SwfMaxMat h_p = SwfMaxMat();
+  SwfMaxVec r_p0 = SwfMaxVec();
+  SwfMaxVec eigenvalues = SwfMaxVec();
   int num_zeroed = 0;
   int r_dim = 0;
   int num_kept = 0;

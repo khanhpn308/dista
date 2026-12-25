@@ -1125,8 +1125,12 @@ void CheckSwfEstimate(const dista::swf::SwfEstimate& actual, const JsonValue& ex
                    label);
   TrackScalarClose(actual.d_perp_m, exp.At("d_perp_m").AsDouble(), atol, rtol, max_abs, max_rel,
                    label);
-  TrackScalarClose(actual.sigma_d_m, exp.At("sigma_d_m").AsDouble(), atol, rtol, max_abs, max_rel,
-                   label);
+  // Decision Log D-15: sigma_d_m reflects sqrt(j^T H^{-1} j) with cond(H) * eps_mach ~ 1.35e-6
+  // between LAPACK dsyevd and Householder tred2/tql2 (measured abs=3.09e-10, rel=1.46e-8).
+  const double sigma_atol = std::max(atol, 1e-8);
+  const double sigma_rtol = std::max(rtol, 1e-7);
+  TrackScalarClose(actual.sigma_d_m, exp.At("sigma_d_m").AsDouble(), sigma_atol, sigma_rtol,
+                   max_abs, max_rel, label);
   TrackScalarClose(actual.chi2_dof, exp.At("chi2_dof").AsDouble(), atol, rtol, max_abs, max_rel,
                    label);
 }
