@@ -11,6 +11,7 @@
 #include <thread>
 #include <vector>
 
+#include "audio/sonar_dsp_worker.hpp"
 #include "dista/dsp/chirp_generator.hpp"
 #include "dista/dsp/clipping_detector.hpp"
 #include "dista/io/wav_writer.hpp"
@@ -40,13 +41,15 @@ struct LoggerConfig {
   double amplitude = 0.8;
   int input_device_id = 0;
   int output_device_id = 0;
-  int wav_fd = -1;      // Owned (dup'd) fd; closed by WavWriter or error cleanup.
-  int anchors_fd = -1;  // Owned (dup'd) fd; closed by I/O thread or error cleanup.
-  int tx_meta_fd = -1;  // Owned (dup'd) fd; closed by I/O thread or error cleanup.
+  bool enable_realtime_dsp = false;  // Opt-in for Stage 4 consumer of SonarDspWorker outputs.
+  int wav_fd = -1;                   // Owned (dup'd) fd; closed by WavWriter or error cleanup.
+  int anchors_fd = -1;               // Owned (dup'd) fd; closed by I/O thread or error cleanup.
+  int tx_meta_fd = -1;               // Owned (dup'd) fd; closed by I/O thread or error cleanup.
 };
 
 struct AudioAnchor {
   std::int64_t frame_idx = 0;
+  std::int64_t software_frame_idx = 0;  // Post-drain rx_ring_ counter matching RunIoLoop origin.
   std::int64_t boottime_ns = 0;
   std::int32_t xruns_in = 0;
   std::int32_t xruns_out = 0;
@@ -78,6 +81,8 @@ struct NegotiatedAudioInfo {
   std::string input_preset_name;
   std::int64_t frames_captured = 0;
   std::uint64_t dropped_samples = 0;
+  std::uint64_t dsp_dropped_in = 0;
+  std::uint64_t dsp_dropped_out = 0;
   bool clipped = false;
   std::string backend_name;
   std::string last_error;
@@ -105,11 +110,12 @@ class OboeSonarLogger final : public oboe::AudioStreamDataCallback,
   void onErrorAfterClose(oboe::AudioStream* audio_stream, oboe::Result error) override;
 
  private:
-  void RunIoLoop(int anchors_fd, int tx_meta_fd) noexcept;
-  void DrainInputStartupFrames() noexcept;
+  void RunIoLoop(int anchors_fd, int tx_meta_fd, int sample_rate_hz,
+                 std::int64_t drained_startup_frames) noexcept;
+  std::int64_t DrainInputStartupFrames() noexcept;
   void SampleHardwareAnchor(std::int32_t& last_xruns_in, std::int32_t& last_xruns_out,
-                            std::int64_t& last_hw_anchor_frame,
-                            std::int64_t anchor_interval_frames) noexcept;
+                            std::int64_t& last_hw_anchor_frame, std::int64_t anchor_interval_frames,
+                            std::int64_t drained_startup_frames) noexcept;
   void CloseStreamsLocked() noexcept;
   static std::int64_t NowBoottimeNs() noexcept;
   static std::int64_t NowMonotonicNs() noexcept;
@@ -142,7 +148,8 @@ class OboeSonarLogger final : public oboe::AudioStreamDataCallback,
   std::atomic<std::int64_t> total_frames_atomic_{0};
   std::atomic<bool> clipped_atomic_{false};
   std::atomic<std::uint64_t> dropped_atomic_{0};
-  std::thread io_thread_;  // @dista-non-rt
+  std::thread io_thread_;                       // @dista-non-rt
+  std::unique_ptr<SonarDspWorker> dsp_worker_;  // @dista-non-rt: off-RT Module A DSP worker
 
   NegotiatedAudioInfo negotiated_;
 };
