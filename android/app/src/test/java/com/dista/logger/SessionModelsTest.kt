@@ -3,6 +3,7 @@ package com.dista.logger
 import com.dista.logger.platform.imu.PerSensorMonotonicGate
 import com.dista.logger.platform.session.AudioCaptureConfig
 import com.dista.logger.platform.session.CameraMetadataSnapshot
+import com.dista.logger.platform.session.CameraSensorGeometry
 import com.dista.logger.platform.session.LoggerMode
 import com.dista.logger.platform.session.SessionMetadata
 import org.junit.Assert.assertEquals
@@ -88,16 +89,63 @@ class SessionModelsTest {
                         timestampSource = "REALTIME",
                         intrinsics = listOf(500f, 500f, 320f, 240f, 0f),
                         distortion = listOf(0f, 0f, 0f, 0f, 0f),
+                        geometry =
+                            CameraSensorGeometry(
+                                preCorrectionActiveArraySize = listOf(4000, 3000),
+                                activeArraySize = listOf(4000, 3000),
+                                physicalSizeMm = listOf(6.4f, 4.8f),
+                                focalLengthsMm = listOf(4.71f),
+                                scalerCropRegion = listOf(0, 0, 4000, 3000),
+                                sensorOrientationDeg = 90,
+                                distortionCorrectionMode = "OFF",
+                            ),
                     ),
                 audioNegotiatedJson = """{"input_device_id":21,"output_device_id":3}""",
             )
         val json = meta.toJson()
-        assertTrue(json.contains(""""schema_version": 1"""))
+        assertTrue(json.contains(""""schema_version": 2"""))
         assertTrue(json.contains(""""mode": "profiling_sweep""""))
         assertTrue(json.contains(""""clock_offset_boottime_minus_monotonic_ns": 100"""))
         assertTrue(json.contains(""""audio_negotiated": {"input_device_id":21,"output_device_id":3}"""))
         assertTrue(json.contains(""""timestamp_source":"REALTIME""""))
+        assertTrue(json.contains(""""pre_correction_active_array_size":[4000,3000]"""))
+        assertTrue(json.contains(""""active_array_size":[4000,3000]"""))
+        assertTrue(json.contains(""""physical_size_mm":[6.400000,4.800000]"""))
+        assertTrue(json.contains(""""focal_lengths_mm":[4.710000]"""))
+        assertTrue(json.contains(""""scaler_crop_region":[0,0,4000,3000]"""))
+        assertTrue(json.contains(""""sensor_orientation_deg":90"""))
+        assertTrue(json.contains(""""distortion_correction_mode":"OFF""""))
         assertTrue(json.contains("""Pixel \"Test\"\u0007"""))
+    }
+
+    @Test
+    fun sessionMetadataAllowsNullCameraGeometry() {
+        val meta =
+            SessionMetadata(
+                sessionId = "session_v1_compat",
+                mode = LoggerMode.SONAR_UP_DOWN,
+                deviceModel = "TestDevice",
+                sdkInt = 30,
+                supportsUnprocessed = true,
+                boottimeAnchorNs = 100L,
+                monotonicAnchorNs = 90L,
+                clockOffsetBoottimeMinusMonotonicNs = 10L,
+                audioConfig = AudioCaptureConfig(),
+                cameraMetadata =
+                    CameraMetadataSnapshot(
+                        cameraId = "0",
+                        widthPx = 640,
+                        heightPx = 480,
+                        timestampSource = "REALTIME",
+                        intrinsics = listOf(500f, 500f, 320f, 240f, 0f),
+                        distortion = listOf(0f, 0f, 0f, 0f, 0f),
+                        geometry = null,
+                    ),
+            )
+        val json = meta.toJson()
+        assertTrue(json.contains(""""schema_version": 2"""))
+        assertTrue(json.contains(""""lens_distortion":[0.000000,0.000000,0.000000,0.000000,0.000000]}"""))
+        assertFalse(json.contains(""""pre_correction_active_array_size""""))
     }
 
     @Test

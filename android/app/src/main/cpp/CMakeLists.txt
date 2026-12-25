@@ -11,6 +11,8 @@ add_library(dista_logger_jni SHARED
   audio/oboe_sonar_logger.cpp
   audio/sonar_dsp_worker.cpp
   jni/native_audio_jni.cpp
+  jni/native_vio_jni.cpp
+  vio/vio_frontend_worker.cpp
 )
 
 target_include_directories(dista_logger_jni

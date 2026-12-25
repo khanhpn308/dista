@@ -23,11 +23,35 @@ FetchContent_Declare(
 )
 FetchContent_MakeAvailable(pffft)
 
+# Disable all Eigen sub-builds before FetchContent_MakeAvailable(eigen).
+set(EIGEN_BUILD_TESTING OFF CACHE BOOL "" FORCE)
+set(EIGEN_BUILD_DOC OFF CACHE BOOL "" FORCE)
+set(EIGEN_BUILD_BLAS OFF CACHE BOOL "" FORCE)
+set(EIGEN_BUILD_LAPACK OFF CACHE BOOL "" FORCE)
+set(EIGEN_BUILD_DEMOS OFF CACHE BOOL "" FORCE)
+set(EIGEN_BUILD_BTL OFF CACHE BOOL "" FORCE)
+set(EIGEN_BUILD_PKGCONFIG OFF CACHE BOOL "" FORCE)
+set(BUILD_TESTING OFF CACHE BOOL "" FORCE)
+
+FetchContent_Declare(
+  eigen
+  GIT_REPOSITORY https://gitlab.com/libeigen/eigen.git
+  GIT_TAG bc3b39870ecb690a623a3f49149a358b95c5781d
+  GIT_SHALLOW TRUE
+)
+FetchContent_MakeAvailable(eigen)
+
 add_library(dista_core STATIC
   src/chirp_generator.cpp
   src/clipping_detector.cpp
   src/sonar_dsp.cpp
   src/wav_writer.cpp
+  src/vio/so3.cpp
+  src/vio/camera_model.cpp
+  src/vio/imu_preintegration.cpp
+  src/vio/vision_klt.cpp
+  src/vio/planar_homography.cpp
+  src/vio/vio_frontend.cpp
 )
 
 target_include_directories(dista_core
@@ -40,6 +64,10 @@ target_include_directories(dista_core
 target_link_libraries(dista_core
   PRIVATE
     PFFFT::PFFFT
+)
+target_include_directories(dista_core
+  SYSTEM PUBLIC
+    ${eigen_SOURCE_DIR}
 )
 
 target_compile_features(dista_core PUBLIC cxx_std_17)

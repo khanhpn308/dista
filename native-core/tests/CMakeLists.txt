@@ -21,5 +21,6 @@ target_compile_definitions(
   PRIVATE
     DISTA_GOLDEN_PATH="${CMAKE_SOURCE_DIR}/../research/golden_vectors/module_d_chirp_48k.json"
     DISTA_MODULE_A_GOLDEN_PATH="${CMAKE_SOURCE_DIR}/../research/golden_vectors/module_a_dsp_48k.json"
+    DISTA_MODULE_B_GOLDEN_PATH="${CMAKE_SOURCE_DIR}/../research/golden_vectors/module_b_vio_frontend.json"
 )
 add_test(NAME dista_golden_tests COMMAND dista_golden_tests)
