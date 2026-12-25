@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.22.1)
-project(dista_logger_native LANGUAGES CXX)
+project(dista_logger_native LANGUAGES C CXX)
 
 set(DISTA_BUILD_TESTS OFF CACHE BOOL "Disable host tests during Android build" FORCE)
 set(DISTA_ENABLE_SANITIZERS OFF CACHE BOOL "Disable host sanitizers during Android build" FORCE)
@@ -9,6 +9,7 @@ find_package(oboe REQUIRED CONFIG)
 
 add_library(dista_logger_jni SHARED
   audio/oboe_sonar_logger.cpp
+  audio/sonar_dsp_worker.cpp
   jni/native_audio_jni.cpp
   jni/native_vio_jni.cpp
   vio/vio_frontend_worker.cpp
