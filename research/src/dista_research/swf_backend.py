@@ -1730,6 +1730,26 @@ class SwfBackend:
             includes_global=True,
         )
         self._last_cov = _safe_sym_inv(lam_trunc, max(self.cfg.fej_svd_eps, _EIGEN_PINV_REL_FLOOR))
+        d_perp_m, sigma_d_m = self._compute_wall_distance_output(
+            st_k, new_plane, self._last_cov, k_idx=0, n_win=1
+        )
+        self._last_estimate = SwfEstimate(
+            initialized=True,
+            timestamp_boottime_ns=int(last_frame.timestamp_boottime_ns),
+            state=_copy_state(st_k),
+            plane=_copy_plane(new_plane),
+            dt_clock_s=dt_k,
+            d_perp_m=d_perp_m,
+            sigma_d_m=sigma_d_m,
+            chi2_dof=0.0,
+            num_lm_iters=0,
+            acoustic_accepted=False,
+            visual_inliers=0,
+            margin_strategy="MARGIN_OLD",
+            reset_triggered=True,
+            reset_reason=reason,
+            window_len=1,
+        )
 
     def process_keyframe(self, kf: KeyframeInput) -> SwfEstimate:
         """Ingest one frame/keyframe, gate sonar, solve IRLS+LM, check reset, and marginalize."""

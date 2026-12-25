@@ -1023,26 +1023,70 @@ def _build_swf_lm_and_schur_fej_section() -> dict[str, Any]:
     swf_cfg, pose0, plane0, t0_ns, steps = _build_3kf_swf_inputs()
     gyro_1 = steps[0][6]
 
-    # 1) Unanchored 2-keyframe Hessian (34x34) from IMU + visual + 2 acoustic factors + weak
-    #    non-gauge bias regularization (keeps the exact 4D SE(3) translation+yaw gauge nullspace
-    #    while making bg/ba strictly observable on a 2-keyframe slice) -> Schur FEJ (m_dim=15).
-    _, seg_schur, _ = _make_sample_preint_segments()
-    schur_pose0 = PoseState(
-        rotation_wb=np.eye(3, dtype=np.float64),
-        position_w_m=np.zeros(3, dtype=np.float64),
-        velocity_w_m_s=np.array([0.10, -0.05, 0.08], dtype=np.float64),
-        gyro_bias_rad_s=np.zeros(3, dtype=np.float64),
-        acc_bias_m_s2=np.zeros(3, dtype=np.float64),
-    )
-    schur_pose1 = PoseState(
-        rotation_wb=exp_so3(np.array([0.02, -0.03, 0.04], dtype=np.float64)),
-        position_w_m=np.array([0.08, -0.04, 0.06], dtype=np.float64),
-        velocity_w_m_s=np.array([0.12, -0.03, 0.07], dtype=np.float64),
-        gyro_bias_rad_s=np.zeros(3, dtype=np.float64),
-        acc_bias_m_s2=np.zeros(3, dtype=np.float64),
-    )
+    # 1) Unanchored 3-keyframe Hessian (49x49) from IMU + visual + 3 acoustic factors
+    #    plus weak non-gauge bias prior (1.0 * I_6 on (bg, ba) for k=0..2, orthogonal to
+    #    the exact 4D SE(3) translation+yaw gauge nullspace; D-12) -> Schur FEJ (m_dim=15).
+    noise_cfg = ImuNoiseConfig()
+    preint_engine = ImuPreintegrator(noise_cfg)
+    schur_poses = [
+        PoseState(
+            rotation_wb=exp_so3(np.array([0.05, -0.03, 0.0], dtype=np.float64)),
+            position_w_m=np.array([0.0, 0.0, 0.0], dtype=np.float64),
+            velocity_w_m_s=np.array([0.3, 0.1, 0.2], dtype=np.float64),
+            gyro_bias_rad_s=np.zeros(3, dtype=np.float64),
+            acc_bias_m_s2=np.zeros(3, dtype=np.float64),
+        ),
+        PoseState(
+            rotation_wb=exp_so3(np.array([-0.08, 0.12, 0.15], dtype=np.float64)),
+            position_w_m=np.array([0.12, -0.05, 0.08], dtype=np.float64),
+            velocity_w_m_s=np.array([0.2, 0.15, 0.1], dtype=np.float64),
+            gyro_bias_rad_s=np.zeros(3, dtype=np.float64),
+            acc_bias_m_s2=np.zeros(3, dtype=np.float64),
+        ),
+        PoseState(
+            rotation_wb=exp_so3(np.array([0.14, -0.09, 0.28], dtype=np.float64)),
+            position_w_m=np.array([0.25, 0.04, 0.18], dtype=np.float64),
+            velocity_w_m_s=np.array([0.15, 0.05, -0.1], dtype=np.float64),
+            gyro_bias_rad_s=np.zeros(3, dtype=np.float64),
+            acc_bias_m_s2=np.zeros(3, dtype=np.float64),
+        ),
+    ]
+    schur_segs: list[ImuPreintegrationResult] = []
+    for k in range(2):
+        seg_samples = [
+            MergedImuSample(
+                t_s=0.01 * i,
+                gyro_rad_s=np.array(
+                    [0.2 * (k + 1), -0.15 + 0.02 * i, 0.15],
+                    dtype=np.float64,
+                ),
+                acc_m_s2=np.array(
+                    [0.4 * (1 - 2 * k), -0.25, 9.81 + 0.2 * k],
+                    dtype=np.float64,
+                ),
+            )
+            for i in range(21)
+        ]
+        schur_segs.append(
+            preint_engine.integrate(
+                seg_samples,
+                bg_bar=np.zeros(3, dtype=np.float64),
+                ba_bar=np.zeros(3, dtype=np.float64),
+            )
+        )
+    schur_imu_links = [
+        _ImuLink(frame_i_id=0, frame_j_id=1, preint=schur_segs[0]),
+        _ImuLink(frame_i_id=1, frame_j_id=2, preint=schur_segs[1]),
+    ]
+
     schur_wall_pts = np.array(
-        [[-0.4, -0.3, 2.0], [0.4, -0.3, 2.0], [-0.4, 0.3, 2.0], [0.4, 0.3, 2.0]],
+        [
+            [-0.6, -0.5, 2.0],
+            [0.6, -0.4, 2.0],
+            [-0.5, 0.6, 2.0],
+            [0.5, 0.5, 2.0],
+            [0.0, 0.1, 2.0],
+        ],
         dtype=np.float64,
     )
 
@@ -1052,77 +1096,68 @@ def _build_swf_lm_and_schur_fej_section() -> dict[str, Any]:
         pc = r_wc.T @ (pt_w - p_wc)
         return np.array([float(pc[0] / pc[2]), float(pc[1] / pc[2])], dtype=np.float64)
 
-    schur_vis = tuple(
-        VisualObservation(
-            track_id=i,
-            u_bar_i=_proj_schur(schur_wall_pts[i], schur_pose0),
-            u_bar_j=_proj_schur(schur_wall_pts[i], schur_pose1),
-            lambda_min=48000.0,
-            fx_px=471.0,
-            fy_px=471.0,
-        )
-        for i in range(schur_wall_pts.shape[0])
-    )
-    helper = SwfBackend(swf_cfg)
-    imu_links = [_ImuLink(frame_i_id=0, frame_j_id=1, preint=seg_schur)]
-    vis_links = [_VisualLink(frame_i_id=0, frame_j_id=1, obs=obs) for obs in schur_vis]
-    gyro_0 = np.array([0.10, -0.05, 0.08], dtype=np.float64)
-    ev_a0 = evaluate_acoustic_factor(schur_pose0, plane0, 0.0, 0.011, 0.0, gyro_0, 25.0, swf_cfg)
-    cand_0 = AcousticCandidate(
-        tau_echo_s=ev_a0.tau_pred_s,
-        psr=24.0,
-        radial_vel_mps=float(np.dot(plane0.normal_w, schur_pose0.velocity_w_m_s)),
-    )
-    pkt_0 = AcousticPacket(
-        timestamp_boottime_ns=t0_ns,
-        is_unclipped=True,
-        temperature_c=25.0,
-        candidates=(cand_0,),
-    )
-    var_0 = compute_acoustic_variance_s2(
-        cand_0.tau_echo_s, cand_0.psr, pkt_0.is_unclipped, pkt_0.temperature_c, swf_cfg
-    )
-    ev_a1 = evaluate_acoustic_factor(schur_pose1, plane0, 0.0, 0.011, 0.0, gyro_1, 25.0, swf_cfg)
-    cand_s1 = AcousticCandidate(
-        tau_echo_s=ev_a1.tau_pred_s,
-        psr=24.0,
-        radial_vel_mps=float(np.dot(plane0.normal_w, schur_pose1.velocity_w_m_s)),
-    )
-    pkt_s1 = AcousticPacket(
-        timestamp_boottime_ns=t0_ns + 20_000_000,
-        is_unclipped=True,
-        temperature_c=25.0,
-        candidates=(cand_s1,),
-    )
-    var_s1 = compute_acoustic_variance_s2(
-        cand_s1.tau_echo_s, cand_s1.psr, pkt_s1.is_unclipped, pkt_s1.temperature_c, swf_cfg
-    )
-    acou_links = [
-        _AcousticLink(
-            frame_k_id=0,
-            packet=pkt_0,
-            dt_ak_s=0.0,
-            gyro_meas_rad_s=gyro_0,
-            candidate=cand_0,
-            variance_s2=var_0,
-        ),
-        _AcousticLink(
-            frame_k_id=1,
-            packet=pkt_s1,
-            dt_ak_s=0.0,
-            gyro_meas_rad_s=gyro_1,
-            candidate=cand_s1,
-            variance_s2=var_s1,
-        ),
+    schur_vis_links: list[_VisualLink] = []
+    for k in range(2):
+        for i in range(schur_wall_pts.shape[0]):
+            schur_vis_links.append(
+                _VisualLink(
+                    frame_i_id=k,
+                    frame_j_id=k + 1,
+                    obs=VisualObservation(
+                        track_id=k * 10 + i,
+                        u_bar_i=_proj_schur(schur_wall_pts[i], schur_poses[k]),
+                        u_bar_j=_proj_schur(schur_wall_pts[i], schur_poses[k + 1]),
+                        lambda_min=48000.0,
+                        fx_px=471.0,
+                        fy_px=471.0,
+                    ),
+                )
+            )
+
+    schur_gyros = [
+        np.array([0.10, -0.05, 0.08], dtype=np.float64),
+        gyro_1,
+        np.array([0.05, -0.02, 0.06], dtype=np.float64),
     ]
+    schur_acou_links: list[_AcousticLink] = []
+    for k in range(3):
+        ev_ak = evaluate_acoustic_factor(
+            schur_poses[k], plane0, 0.0, 0.011, 0.0, schur_gyros[k], 25.0, swf_cfg
+        )
+        cand_ak = AcousticCandidate(
+            tau_echo_s=ev_ak.tau_pred_s,
+            psr=24.0,
+            radial_vel_mps=float(np.dot(plane0.normal_w, schur_poses[k].velocity_w_m_s)),
+        )
+        pkt_ak = AcousticPacket(
+            timestamp_boottime_ns=t0_ns + k * 200_000_000,
+            is_unclipped=True,
+            temperature_c=25.0,
+            candidates=(cand_ak,),
+        )
+        var_ak = compute_acoustic_variance_s2(
+            cand_ak.tau_echo_s, cand_ak.psr, pkt_ak.is_unclipped, pkt_ak.temperature_c, swf_cfg
+        )
+        schur_acou_links.append(
+            _AcousticLink(
+                frame_k_id=k,
+                packet=pkt_ak,
+                dt_ak_s=0.0,
+                gyro_meas_rad_s=schur_gyros[k],
+                candidate=cand_ak,
+                variance_s2=var_ak,
+            )
+        )
+
+    helper = SwfBackend(swf_cfg)
     sys_eval = helper._assemble_system(
-        frame_ids=[0, 1],
-        states_map={0: schur_pose0, 1: schur_pose1},
+        frame_ids=[0, 1, 2],
+        states_map={0: schur_poses[0], 1: schur_poses[1], 2: schur_poses[2]},
         plane=plane0,
         dt_clock_s=0.0,
-        imu_links=imu_links,
-        vis_links=vis_links,
-        acou_links=acou_links,
+        imu_links=schur_imu_links,
+        vis_links=schur_vis_links,
+        acou_links=schur_acou_links,
         prior=None,
         include_prior=False,
         fej_states={},
@@ -1131,12 +1166,12 @@ def _build_swf_lm_and_schur_fej_section() -> dict[str, Any]:
     )
     lam_unanchored = sys_eval.hessian.copy()
     weak_bias_prior_diag = 1.0
-    for k in (0, 1):
+    for k in range(3):
         lam_unanchored[15 * k + 9 : 15 * k + 15, 15 * k + 9 : 15 * k + 15] += (
             weak_bias_prior_diag * np.eye(6, dtype=np.float64)
         )
     lam_unanchored = 0.5 * (lam_unanchored + lam_unanchored.T)
-    schur_svd_eps = 1.0e-7
+    schur_svd_eps = 1.0e-6
     lam_p, g_p, h_p, r_p0, evals, num_zeroed = marginalize_schur_fej(
         lam_unanchored,
         sys_eval.gradient,
@@ -1145,8 +1180,15 @@ def _build_swf_lm_and_schur_fej_section() -> dict[str, Any]:
     )
     if num_zeroed != 4:
         raise RuntimeError(f"Expected num_zeroed == 4 for unanchored Schur FEJ, got {num_zeroed}")
-    nullspace_r = build_gauge_nullspace([schur_pose1], plane0)
+    if not (float(evals[3]) < schur_svd_eps and float(evals[4]) > 0.5):
+        raise RuntimeError(
+            f"Expected wide spectral gap at index 4, got evals[3]={evals[3]:.3e}, "
+            f"evals[4]={evals[4]:.3e}"
+        )
+    nullspace_r = build_gauge_nullspace([schur_poses[1], schur_poses[2]], plane0)
     rel_gauge_leak = float(np.linalg.norm(lam_p @ nullspace_r) / np.linalg.norm(lam_p))
+    if rel_gauge_leak >= 1.0e-12:
+        raise RuntimeError(f"Schur FEJ gauge leak too large: {rel_gauge_leak:.3e}")
 
     # 2) Deterministic 3-keyframe SWF solve cycle (init + 2 keyframes).
     swf = SwfBackend(swf_cfg)

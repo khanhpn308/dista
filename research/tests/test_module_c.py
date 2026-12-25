@@ -1071,17 +1071,22 @@ def test_schur_fej_preserves_exact_4d_gauge_nullspace() -> None:
         lam += info_acou * (j_a.T @ j_a)
         g_vec += info_acou * (j_a.T.ravel() * ev_a.residual)
 
+    # Weak non-gauge bias prior (1.0 * I_6 on bg/ba, orthogonal to the 4D SE(3) gauge; D-12).
+    for k in range(w):
+        lam[15 * k + 9 : 15 * k + 15, 15 * k + 9 : 15 * k + 15] += np.eye(6, dtype=np.float64)
+
     # Marginalize x_0 (m_dim = 15) with strict FEJ truncation.
+    schur_svd_eps = 1.0e-6
     lam_p, _, _, _, evals, num_zeroed = marginalize_schur_fej(
-        lam, g_vec, m_dim=15, svd_eps=cfg.fej_svd_eps
+        lam, g_vec, m_dim=15, svd_eps=schur_svd_eps
     )
     assert num_zeroed == 4
-    assert float(evals[3]) < cfg.fej_svd_eps
-    assert float(evals[4]) > cfg.fej_svd_eps
+    assert float(evals[3]) < schur_svd_eps
+    assert float(evals[4]) > 0.5
 
     n_r = build_gauge_nullspace(states[1:], plane)
     rel_leak = float(np.linalg.norm(lam_p @ n_r)) / float(np.linalg.norm(lam_p))
-    assert rel_leak < 1e-10
+    assert rel_leak < 1e-12
 
 
 def test_margin_second_new_rechains_imu() -> None:
