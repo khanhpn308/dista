@@ -2338,6 +2338,67 @@ TEST(ModuleCTest, ModuleC_NonFiniteIngressGuard) {
   EXPECT_DOUBLE_EQ(e1.plane.d_m, e0.plane.d_m);
 }
 
+TEST(ModuleCTest, RejectNonMonotonicIngressAndRetainLastEstimate) {
+  dista::swf::SwfConfig cfg;
+  cfg.r_bc = Eigen::Matrix3d::Identity();
+  cfg.window_size = 3;
+  dista::swf::PlaneState plane;
+  plane.normal_w = Eigen::Vector3d(0.0, 0.0, 1.0);
+  ASSERT_TRUE(dista::vio::S2TangentBasis(plane.normal_w, &plane.basis_bn));
+  plane.d_m = 2.0;
+  dista::vio::PoseState state;
+  dista::swf::SwfBackend backend;
+  ASSERT_TRUE(backend.Init(cfg));
+  dista::swf::SwfEstimate est;
+  ASSERT_TRUE(backend.InitializeStatic(state, plane, 100, 10, 0.0, true,
+                                       cfg.init_normal_prior_sigma_rad, 0.05, &est));
+  dista::swf::KeyframeInput frame;
+  frame.frame_id = 11;
+  frame.timestamp_boottime_ns = 200;
+  ASSERT_TRUE(backend.ProcessKeyframe(frame, &est));
+  const auto last = est;
+  const int len = backend.WindowSize();
+  const std::array<std::pair<std::int64_t, std::int64_t>, 4> invalid = {
+      std::pair<std::int64_t, std::int64_t>{11, 300}, {10, 300}, {12, 200}, {12, -1}};
+  for (const auto& [id, ns] : invalid) {
+    frame.frame_id = id;
+    frame.timestamp_boottime_ns = ns;
+    EXPECT_FALSE(backend.ProcessKeyframe(frame, &est));
+    EXPECT_EQ(backend.WindowSize(), len);
+    ASSERT_TRUE(backend.CurrentEstimate(&est));
+    EXPECT_EQ(est.timestamp_boottime_ns, last.timestamp_boottime_ns);
+    EXPECT_DOUBLE_EQ(est.d_perp_m, last.d_perp_m);
+    EXPECT_DOUBLE_EQ(est.sigma_d_m, last.sigma_d_m);
+  }
+
+  frame.frame_id = 12;
+  frame.timestamp_boottime_ns = 300;
+  frame.has_imu_preint = true;
+  frame.imu_preint.imu_valid = true;
+  frame.imu_preint.dt_ij_s = std::numeric_limits<double>::infinity();
+  EXPECT_FALSE(backend.ProcessKeyframe(frame, &est));
+  EXPECT_EQ(backend.WindowSize(), len);
+  frame.imu_preint.dt_ij_s = 1.0e200;  // finite input, overflowing predicted kinematics
+  EXPECT_FALSE(backend.ProcessKeyframe(frame, &est));
+  EXPECT_EQ(backend.WindowSize(), len);
+  ASSERT_TRUE(backend.CurrentEstimate(&est));
+  EXPECT_EQ(est.timestamp_boottime_ns, last.timestamp_boottime_ns);
+  EXPECT_DOUBLE_EQ(est.d_perp_m, last.d_perp_m);
+
+  frame.has_imu_preint = false;
+  ASSERT_TRUE(backend.ProcessKeyframe(frame, &est));
+  frame.frame_id = 13;
+  frame.timestamp_boottime_ns = 400;
+  ASSERT_TRUE(backend.ProcessKeyframe(frame, &est));
+  EXPECT_EQ(backend.WindowSize(), 3);
+  frame.frame_id = 10;
+  frame.timestamp_boottime_ns = 500;
+  EXPECT_FALSE(backend.ProcessKeyframe(frame, &est));
+  frame.frame_id = 14;
+  ASSERT_TRUE(backend.ProcessKeyframe(frame, &est));
+  EXPECT_EQ(backend.WindowSize(), 3);
+}
+
 TEST(ModuleCTest, ModuleC_ZeroHeapAllocationHotLoop) {
 #if defined(DISTA_HAVE_ASAN_ALLOCATOR)
   dista::swf::SwfConfig cfg;

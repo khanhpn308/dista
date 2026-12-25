@@ -211,7 +211,7 @@ struct AcousticPacket {
   std::array<AcousticCandidate, kMaxAcousticCandidates> candidates{};
 
   [[nodiscard]] bool IsValid() const {
-    if (has_temperature && !std::isfinite(temperature_c)) {
+    if (timestamp_boottime_ns < 0 || (has_temperature && !std::isfinite(temperature_c))) {
       return false;
     }
     if (num_candidates > kMaxAcousticCandidates) {
@@ -270,11 +270,21 @@ struct KeyframeInput {
   AcousticPacket acoustic_packet{};
 
   [[nodiscard]] bool IsValid() const {
-    if (!gyro_at_kf_rad_s.allFinite()) {
+    if (frame_id < 0 || timestamp_boottime_ns < 0 || !gyro_at_kf_rad_s.allFinite()) {
       return false;
     }
     if (!std::isfinite(inlier_ratio_model) || inlier_ratio_model < 0.0 ||
         inlier_ratio_model > 1.0) {
+      return false;
+    }
+    if (has_imu_preint && imu_preint.imu_valid &&
+        (!std::isfinite(imu_preint.dt_ij_s) || imu_preint.dt_ij_s <= 0.0 ||
+         !imu_preint.delta_r.allFinite() || !imu_preint.delta_v_m_s.allFinite() ||
+         !imu_preint.delta_p_m.allFinite() || !imu_preint.covariance_15x15.allFinite() ||
+         !imu_preint.covariance_9x9.allFinite() || !imu_preint.bg_bar_rad_s.allFinite() ||
+         !imu_preint.ba_bar_m_s2.allFinite() || !imu_preint.j_r_bg.allFinite() ||
+         !imu_preint.j_v_bg.allFinite() || !imu_preint.j_v_ba.allFinite() ||
+         !imu_preint.j_p_bg.allFinite() || !imu_preint.j_p_ba.allFinite())) {
       return false;
     }
     if (num_visual_obs > kMaxVisualObsPerKf) {

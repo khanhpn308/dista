@@ -1071,7 +1071,7 @@ bool GateAcousticCandidates(const vio::PoseState& state_k, const PlaneState& pla
   return true;
 }
 
-struct SwfBackend::Workspace {
+struct WorkspaceState {
   std::array<WindowFrame, kMaxWinFrames> window{};
   int num_window = 0;
 
@@ -1113,6 +1113,29 @@ struct SwfBackend::Workspace {
   int last_sonar_jump_sign = 0;
   double last_sonar_jump_m = 0.0;
 
+  WorkspaceState() {
+    last_cov.setZero();
+    for (auto& prior : priors) {
+      prior.lambda_p.setZero(kMaxSwfDim, kMaxSwfDim);
+      prior.g_p.setZero(kMaxSwfDim);
+      prior.h_p.setZero(kMaxSwfDim, kMaxSwfDim);
+      prior.r_p0.setZero(kMaxSwfDim);
+      prior.eigenvalues.setZero(kMaxSwfDim);
+    }
+  }
+};
+
+struct SwfBackend::Workspace : WorkspaceState {
+  // Preallocated rollback state; identical matrix sizes avoid heap allocation on copy.
+  WorkspaceState checkpoint{};
+
+  void SaveCheckpoint() {
+    checkpoint = static_cast<const WorkspaceState&>(*this);
+  }
+  void RestoreCheckpoint() {
+    static_cast<WorkspaceState&>(*this) = checkpoint;
+  }
+
   // Solver & marginalization scratch buffers (zero heap allocation after Init).
   std::array<SystemBuffer, 2> sys_bufs{};
   std::array<WindowStateBuf, 2> state_bufs{};
@@ -1128,13 +1151,6 @@ struct SwfBackend::Workspace {
   LinAlgScratch linalg{};
 
   Workspace() {
-    for (auto& prior : priors) {
-      prior.lambda_p.resize(kMaxSwfDim, kMaxSwfDim);
-      prior.g_p.resize(kMaxSwfDim);
-      prior.h_p.resize(kMaxSwfDim, kMaxSwfDim);
-      prior.r_p0.resize(kMaxSwfDim);
-      prior.eigenvalues.resize(kMaxSwfDim);
-    }
     schur_out.lambda_p_trunc.resize(kMaxSwfDim, kMaxSwfDim);
     schur_out.g_p_trunc.resize(kMaxSwfDim);
     schur_out.h_p.resize(kMaxSwfDim, kMaxSwfDim);
@@ -2079,8 +2095,9 @@ bool SwfBackend::InitializeStatic(const vio::PoseState& init_state, const PlaneS
   if (ws_ == nullptr) {
     return false;
   }
-  if (!init_state.IsFinite() || !init_plane.IsValid() || !std::isfinite(init_dt_clock_s) ||
-      !std::isfinite(d_prior_sigma_m) || d_prior_sigma_m <= 0.0) {
+  if (t_ns < 0 || frame_id < 0 || !init_state.IsFinite() || !init_plane.IsValid() ||
+      !std::isfinite(init_dt_clock_s) || !std::isfinite(d_prior_sigma_m) ||
+      d_prior_sigma_m <= 0.0) {
     return false;
   }
   if (has_normal_prior_sigma &&
@@ -2158,6 +2175,16 @@ bool SwfBackend::PartialReset(ResetReason reason, const AcousticPacket* sonar_pa
     return false;
   }
 
+  ws_->SaveCheckpoint();
+  if (!PartialResetImpl(reason, sonar_packet, new_plane_override)) {
+    ws_->RestoreCheckpoint();
+    return false;
+  }
+  return true;
+}
+
+bool SwfBackend::PartialResetImpl(ResetReason reason, const AcousticPacket* sonar_packet,
+                                  const PlaneState* new_plane_override) {
   const int n_win = ws_->num_window;
   const WindowFrame last_frame = ws_->window[static_cast<std::size_t>(n_win - 1)];
   const vio::PoseState st_k = last_frame.state;
@@ -2344,11 +2371,28 @@ bool SwfBackend::ProcessKeyframe(const KeyframeInput& kf, SwfEstimate* out) {
     return false;
   }
 
+  const WindowFrame& previous = ws_->window[static_cast<std::size_t>(ws_->num_window - 1)];
+  if (kf.frame_id <= previous.frame_id ||
+      kf.timestamp_boottime_ns <= previous.timestamp_boottime_ns) {
+    return false;
+  }
+  ws_->SaveCheckpoint();
+  if (!ProcessKeyframeImpl(kf, out)) {
+    ws_->RestoreCheckpoint();
+    return false;
+  }
+  return true;
+}
+
+bool SwfBackend::ProcessKeyframeImpl(const KeyframeInput& kf, SwfEstimate* out) {
   const WindowFrame prev_frame = ws_->window[static_cast<std::size_t>(ws_->num_window - 1)];
   const vio::ImuPreintegrationResult* preint_ptr = kf.has_imu_preint ? &kf.imu_preint : nullptr;
   const vio::PoseState pred_state = PredictStateFromImu(cfg_, prev_frame.state, preint_ptr);
   const Eigen::Matrix<double, kEskfDim, kEskfDim> pred_cov_19 =
       PredictedGatingCov19(cfg_, *ws_, prev_frame, preint_ptr);
+  if (!pred_state.IsFinite() || !pred_cov_19.allFinite()) {
+    return false;
+  }
 
   WindowFrame& new_frame = ws_->window[static_cast<std::size_t>(ws_->num_window)];
   new_frame.frame_id = kf.frame_id;
@@ -2444,7 +2488,7 @@ bool SwfBackend::ProcessKeyframe(const KeyframeInput& kf, SwfEstimate* out) {
 
   if (reset_triggered) {
     const AcousticPacket* pkt_ptr = kf.has_acoustic_packet ? &kf.acoustic_packet : nullptr;
-    if (!PartialReset(reset_reason, pkt_ptr, nullptr)) {
+    if (!PartialResetImpl(reset_reason, pkt_ptr, nullptr)) {
       return false;
     }
   } else if (ws_->num_window > cfg_.window_size) {
@@ -2507,6 +2551,9 @@ bool SwfBackend::ProcessKeyframe(const KeyframeInput& kf, SwfEstimate* out) {
   est.reset_triggered = reset_triggered;
   est.reset_reason = reset_reason;
   est.window_len = ws_->num_window;
+  if (!est.IsValid()) {
+    return false;
+  }
   ws_->last_estimate = est;
   if (out != nullptr) {
     *out = est;

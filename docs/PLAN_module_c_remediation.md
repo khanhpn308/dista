@@ -1,0 +1,11 @@
+# PLAN — Module C ingress/recovery and Monte Carlo evaluation
+- Tier: 2 (SWF state and numerical verification).
+- Approved scope: owner approved remediation items 1–2 and checkpoint update on 2026-12-26; existing feature branch only, no merge.
+- Base GitHub SHA: bfb01b2e6c926b08d61412741849ca79e08425f9.
+- AC-01: Python and C++ reject duplicate/backward frame IDs and non-increasing/negative timestamps before mutating live state. A valid subsequent frame can be processed.
+- AC-02: solver/reset failure must not leave partial graph state, prior, covariance or accepted timestamps; retain last successful estimate. C++ checkpoint preallocated, no per-frame heap allocation for recovery mechanism.
+- AC-03: sensor-derived static bootstrap (not true pose/plane/clock); noisy gyro and IMU bias linearization from estimated/calibrated values. Retain explicit oracle mode only for diagnostics.
+- AC-04: Monte Carlo default uses 5 s at 10 Hz with W=10, tracks actual marginalizations and failed trials, 100 independent seeded trials per SNR from -5 to 25 dB. Report distance RMSE/MAE/P95, NEES 95% CI and acoustic-only CRLB/ZZB, bootstrap/solver failure counts and reproducibility metadata. No tuning to hide fails.
+- AC-05: regression tests, Python and native gate results, independent audit only after all required gates PASS, and checkpoint documenting exact evidence and outstanding blockers.
+- Non-goals: Stage 4 Android integration, new fusion equations, modifying acceptance thresholds, production merge.
+- Rollback: revert feature-branch candidate commit; do not rewrite history.

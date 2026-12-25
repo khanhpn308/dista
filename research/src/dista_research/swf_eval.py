@@ -11,9 +11,9 @@ import subprocess
 import sys
 from concurrent.futures import ProcessPoolExecutor
 from contextlib import nullcontext
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, replace
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 import numpy as np
 import scipy
@@ -38,6 +38,7 @@ from dista_research.swf_config import (
     KeyframeInput,
     PlaneState,
     SwfConfig,
+    SwfEstimate,
     VisualObservation,
 )
 from dista_research.swf_sim import (
@@ -45,13 +46,17 @@ from dista_research.swf_sim import (
     SimRoomConfig,
     SimScenarioConfig,
     SimSequence,
+    _to_jsonable,
     simulate_swf_sequence,
 )
 
 DEFAULT_SNR_DB_LIST: tuple[float, ...] = (-5.0, 0.0, 5.0, 10.0, 15.0, 20.0, 25.0)
 DEFAULT_N_TRIALS: int = 100
 DEFAULT_SEED: int = 20261225
-DEFAULT_DURATION_S: float = 0.8
+DEFAULT_DURATION_S: float = 5.0
+DEFAULT_STATIC_BOOTSTRAP_S: float = 0.4
+DEFAULT_CLOCK_OFFSET_S: float = 0.010
+BootstrapMode = Literal["sensor", "oracle"]
 DEFAULT_KEYFRAME_RATE_HZ: float = 10.0
 DEFAULT_NUM_VISUAL_POINTS: int = 8
 DEFAULT_LM_MAX_ITERS: int = 4
@@ -59,7 +64,9 @@ DEFAULT_LM_MAX_ITERS: int = 4
 
 def _git_sha() -> str:
     try:
-        return subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip()
+        return subprocess.check_output(
+            ["git", "rev-parse", "HEAD"], text=True, stderr=subprocess.DEVNULL
+        ).strip()
     except (OSError, subprocess.SubprocessError):
         return "unknown"
 
@@ -92,8 +99,14 @@ class SnrEvalPoint:
     zzb_gated_d_m: float
     t_gate_wide_s: float
     t_gate_gated_s: float
-    swf: EstimatorMetrics
-    eskf: EstimatorMetrics
+    swf: EstimatorMetrics | None
+    eskf: EstimatorMetrics | None
+    swf_successes: int
+    eskf_successes: int
+    failures: dict[str, int]
+    swf_marginalizations: int
+    swf_trials_with_marginalization: int
+    swf_resets: int
 
 
 @dataclass(frozen=True)
@@ -180,26 +193,85 @@ def _frame_to_visual_obs(frame: SimFrame, focal_length_px: float) -> tuple[Visua
     )
 
 
+def _measured_gyro(frame: SimFrame) -> Float64Array:
+    if frame.imu_segment is None or not frame.imu_segment.samples:
+        return np.zeros(3, dtype=np.float64)
+    return frame.imu_segment.samples[-1].gyro_rad_s.copy()
+
+
+def _bootstrap(
+    swf: SwfBackend, seq: SimSequence, temp_assumed_c: float | None, mode: BootstrapMode
+) -> tuple[int, SwfEstimate]:
+    """Return a shared initial estimate; sensor mode never reads truth."""
+    if mode == "oracle":
+        f0 = seq.frames[0]
+        plane = PlaneState(
+            f0.gt.plane.normal_w.copy(),
+            s2_tangent_basis(f0.gt.plane.normal_w),
+            float(f0.gt.plane.d_m),
+        )
+        return 0, swf.initialize_static(
+            f0.gt.pose,
+            plane,
+            t_ns=round(f0.t_s * 1e9),
+            frame_id=f0.frame_idx,
+            init_dt_clock_s=seq.config.dt_clock_true_s,
+            normal_prior_sigma_rad=swf.cfg.init_normal_prior_sigma_rad,
+            d_prior_sigma_m=0.10,
+        )
+    static_frames = [f for f in seq.frames if f.t_s <= seq.config.startup_static_s + 1e-9]
+    if len(static_frames) < 2:
+        raise ValueError("Sensor bootstrap requires a stationary IMU interval")
+    samples = [
+        sample
+        for f in static_frames[1:]
+        if f.imu_segment is not None
+        for sample in f.imu_segment.samples
+    ]
+    # Use the latest valid stationary sonar packet, without its simulated source label.
+    pkt = next(
+        (
+            p
+            for f in reversed(static_frames)
+            if (p := _frame_to_acoustic_packet(f, temp_assumed_c)) is not None
+            and p.is_unclipped
+            and p.candidates
+        ),
+        None,
+    )
+    last = static_frames[-1]
+    ok, est = swf.bootstrap_from_observations(
+        [s.acc_m_s2 for s in samples],
+        [s.gyro_rad_s for s in samples],
+        (),
+        np.eye(3, dtype=np.float64),
+        seq.config.focal_length_px,
+        seq.config.focal_length_px,
+        pkt,
+        round(last.t_s * 1e9),
+        frame_id=last.frame_idx,
+    )
+    if not ok or est is None:
+        raise ValueError("Stationary sensor bootstrap failed")
+    return last.frame_idx, est
+
+
 def _run_eskf_trial(
     seq: SimSequence,
     swf_cfg: SwfConfig,
     temp_assumed_c: float | None,
+    start_idx: int,
+    initial: SwfEstimate,
 ) -> tuple[float, float, float, float]:
-    """Run AdaptiveEskf on one sequence; return (d_est, d_true, sigma_d, normal_angle_deg)."""
+    """Adaptive ESKF uses the same initial state and measurements as SWF."""
     eskf = AdaptiveEskf(EskfConfig(swf=swf_cfg))
-    f0 = seq.frames[0]
-    plane0 = PlaneState(
-        normal_w=f0.gt.plane.normal_w.copy(),
-        basis_bn=s2_tangent_basis(f0.gt.plane.normal_w),
-        d_m=float(f0.gt.plane.d_m),
-    )
     eskf.initialize(
-        f0.gt.pose,
-        plane0,
-        t_ns=round(f0.t_s * 1.0e9),
-        init_dt_clock_s=float(seq.config.dt_clock_true_s),
+        initial.state,
+        initial.plane,
+        initial.timestamp_boottime_ns,
+        init_dt_clock_s=initial.dt_clock_s,
     )
-    for frame in seq.frames[1:]:
+    for frame in seq.frames[start_idx + 1 :]:
         eskf.clone_pose()
         if frame.imu_segment is not None:
             eskf.predict_from_preintegration(frame.imu_segment.preintegration)
@@ -209,7 +281,7 @@ def _run_eskf_trial(
         eskf.marginalize_clone()
         pkt = _frame_to_acoustic_packet(frame, temp_assumed_c)
         if pkt is not None and frame.acoustic_dt_ak_s is not None:
-            eskf.update_acoustic(pkt, float(frame.acoustic_dt_ak_s), frame.gt.gyro_true_rad_s)
+            eskf.update_acoustic(pkt, float(frame.acoustic_dt_ak_s), _measured_gyro(frame))
 
     est = eskf.current_estimate()
     gt_last = seq.frames[-1].gt
@@ -254,7 +326,7 @@ def _frame_to_keyframes(
                 ),
                 visual_observations=vis_obs,
                 ref_frame_id=(int(frame.frame_idx) - 1 if frame.frame_idx > 0 else None),
-                gyro_at_kf_rad_s=frame.gt.gyro_true_rad_s.copy(),
+                gyro_at_kf_rad_s=_measured_gyro(frame),
                 inlier_ratio_model=1.0,
                 plane_switch_detected_frontend=False,
                 acoustic_packet=pkt,
@@ -267,30 +339,19 @@ def _run_swf_trial(
     seq: SimSequence,
     swf_cfg: SwfConfig,
     temp_assumed_c: float | None,
-) -> tuple[float, float, float, float, list[float]]:
-    """Run SwfBackend on one sequence; return metrics and gating innovation stds [s]."""
-    swf = SwfBackend(swf_cfg)
-    f0 = seq.frames[0]
-    plane0 = PlaneState(
-        normal_w=f0.gt.plane.normal_w.copy(),
-        basis_bn=s2_tangent_basis(f0.gt.plane.normal_w),
-        d_m=float(f0.gt.plane.d_m),
-    )
-    swf.initialize_static(
-        f0.gt.pose,
-        plane0,
-        t_ns=round(f0.t_s * 1.0e9),
-        frame_id=int(f0.frame_idx),
-        init_dt_clock_s=float(seq.config.dt_clock_true_s),
-        normal_prior_sigma_rad=swf_cfg.init_normal_prior_sigma_rad,
-        d_prior_sigma_m=0.10,
-    )
+    swf: SwfBackend,
+    start_idx: int,
+    initial: SwfEstimate,
+) -> tuple[tuple[float, float, float, float], list[float], int, int]:
+    """Run the initialized SWF; count actual marginalization and reset operations."""
     kfs = _frame_to_keyframes(seq, temp_assumed_c)
     sigma_innov_list: list[float] = []
-    est = swf.last_estimate
-    assert est is not None
+    est = initial
+    marginalizations = 0
+    resets = 0
 
-    for kf in kfs[1:]:
+    for kf in kfs[start_idx + 1 :]:
+        previous_len = swf.window_len
         if kf.acoustic_packet is not None and swf.window_len > 0 and swf.plane is not None:
             prev_wf = swf._window[-1]
             pred_state = swf._predict_state_from_imu(prev_wf.state, kf.imu_preint)
@@ -316,15 +377,18 @@ def _run_swf_trial(
             if math.isfinite(gating.innovation_s2) and gating.innovation_s2 > 0.0:
                 sigma_innov_list.append(math.sqrt(gating.innovation_s2))
         est = swf.process_keyframe(kf)
+        if est.reset_triggered:
+            resets += 1
+        elif previous_len + 1 > est.window_len:
+            marginalizations += 1
 
     gt_last = seq.frames[-1].gt
     ang_deg = _normal_angle_error_deg(est.plane.normal_w, gt_last.plane.normal_w)
     return (
-        float(est.d_perp_m),
-        float(gt_last.d_perp_m),
-        float(est.sigma_d_m),
-        ang_deg,
+        (float(est.d_perp_m), float(gt_last.d_perp_m), float(est.sigma_d_m), ang_deg),
         sigma_innov_list,
+        marginalizations,
+        resets,
     )
 
 
@@ -334,22 +398,57 @@ def _init_worker_threads() -> None:
     os.environ["MKL_NUM_THREADS"] = "1"
 
 
+@dataclass(frozen=True)
+class _TrialResult:
+    swf: tuple[float, float, float, float] | None
+    eskf: tuple[float, float, float, float] | None
+    innov_stds: list[float]
+    marginalizations: int
+    resets: int
+    failures: tuple[str, ...]
+
+
+def _checked_metrics(
+    values: tuple[float, float, float, float],
+) -> tuple[float, float, float, float]:
+    if not all(math.isfinite(v) for v in values) or values[2] <= 0.0:
+        raise ValueError("Non-finite estimate or nonpositive distance uncertainty")
+    return values[0] - values[1], values[1], values[2], values[3]
+
+
 def _eval_single_trial(
-    args: tuple[int, SimRoomConfig, SimScenarioConfig, SwfConfig, float | None],
-) -> tuple[
-    tuple[float, float, float, float],
-    tuple[float, float, float, float],
-    list[float],
-]:
-    trial_seed, room_cfg, sim_cfg, swf_cfg, temp_assumed_c = args
+    args: tuple[int, SimRoomConfig, SimScenarioConfig, SwfConfig, float | None, BootstrapMode],
+) -> _TrialResult:
+    trial_seed, room_cfg, sim_cfg, swf_cfg, temp_assumed_c, mode = args
     seq = simulate_swf_sequence(seed=trial_seed, room=room_cfg, config=sim_cfg)
-    d_swf, d_t_swf, sig_swf, ang_swf, innov_stds = _run_swf_trial(seq, swf_cfg, temp_assumed_c)
-    d_eskf, d_t_eskf, sig_eskf, ang_eskf = _run_eskf_trial(seq, swf_cfg, temp_assumed_c)
-    return (
-        (d_swf - d_t_swf, d_t_swf, sig_swf, ang_swf),
-        (d_eskf - d_t_eskf, d_t_eskf, sig_eskf, ang_eskf),
-        innov_stds,
-    )
+    swf = SwfBackend(swf_cfg)
+    try:
+        start_idx, initial = _bootstrap(swf, seq, temp_assumed_c, mode)
+    except (ValueError, RuntimeError, ArithmeticError, np.linalg.LinAlgError) as exc:
+        return _TrialResult(None, None, [], 0, 0, (f"bootstrap:{type(exc).__name__}:{exc}",))
+    failures: list[str] = []
+    swf_r = eskf_r = None
+    innov_stds: list[float] = []
+    marginalizations = resets = 0
+    try:
+        values, innov_stds, marginalizations, resets = _run_swf_trial(
+            seq, swf_cfg, temp_assumed_c, swf, start_idx, initial
+        )
+        swf_r = _checked_metrics(values)
+    except (ValueError, RuntimeError, ArithmeticError, np.linalg.LinAlgError) as exc:
+        failures.append(f"swf:{type(exc).__name__}:{exc}")
+    try:
+        eskf_r = _checked_metrics(_run_eskf_trial(seq, swf_cfg, temp_assumed_c, start_idx, initial))
+    except (ValueError, RuntimeError, ArithmeticError, np.linalg.LinAlgError) as exc:
+        failures.append(f"eskf:{type(exc).__name__}:{exc}")
+    return _TrialResult(swf_r, eskf_r, innov_stds, marginalizations, resets, tuple(failures))
+
+
+def _summarize_trials(rows: list[tuple[float, float, float, float]]) -> EstimatorMetrics | None:
+    if not rows:
+        return None
+    values = np.asarray(rows, dtype=np.float64)
+    return _summarize_metrics(values[:, 0], values[:, 1], values[:, 2], values[:, 3])
 
 
 def run_monte_carlo_snr_eval(
@@ -363,12 +462,30 @@ def run_monte_carlo_snr_eval(
     num_visual_points: int = DEFAULT_NUM_VISUAL_POINTS,
     lm_max_iters: int = DEFAULT_LM_MAX_ITERS,
     max_workers: int | None = None,
+    bootstrap_mode: BootstrapMode = "sensor",
+    clock_offset_s: float = DEFAULT_CLOCK_OFFSET_S,
 ) -> MonteCarloEvalReport:
     """Run matched Monte-Carlo SNR sweep comparing SwfBackend and AdaptiveEskf."""
     if n_trials < 1:
         raise ValueError("n_trials must be >= 1")
-    if not snr_db_list:
-        raise ValueError("snr_db_list must be non-empty")
+    if not snr_db_list or not all(math.isfinite(s) for s in snr_db_list):
+        raise ValueError("snr_db_list must be non-empty and finite")
+    if bootstrap_mode not in ("sensor", "oracle"):
+        raise ValueError("Invalid bootstrap mode")
+    if (
+        not math.isfinite(duration_s)
+        or duration_s <= 0.0
+        or not math.isfinite(keyframe_rate_hz)
+        or keyframe_rate_hz <= 0.0
+    ):
+        raise ValueError("Duration and keyframe rate must be finite and positive")
+    if not math.isfinite(clock_offset_s):
+        raise ValueError("Clock offset must be finite")
+    startup_s = DEFAULT_STATIC_BOOTSTRAP_S if bootstrap_mode == "sensor" else 0.0
+    if bootstrap_mode == "sensor" and (
+        round(startup_s * keyframe_rate_hz) < 1 or duration_s <= startup_s
+    ):
+        raise ValueError("Sensor bootstrap needs at least one stationary segment before motion")
 
     beta_rms_hz, c_mps, t_gate_wide_s = _reference_constants()
     master_rng = np.random.default_rng(seed)
@@ -386,7 +503,12 @@ def run_monte_carlo_snr_eval(
         duration_s=duration_s,
         keyframe_rate_hz=keyframe_rate_hz,
         num_visual_points=num_visual_points,
+        startup_static_s=startup_s,
+        dt_clock_true_s=clock_offset_s,
+        gyro_bias_true_rad_s=np.array([0.004, -0.003, 0.002], dtype=np.float64),
+        acc_bias_true_m_s2=np.array([0.02, -0.03, 0.01], dtype=np.float64),
     )
+    config_by_snr: list[dict[str, Any]] = []
     eff_workers = (
         max(1, min(os.cpu_count() or 1, n_trials))
         if max_workers is None
@@ -416,46 +538,47 @@ def run_monte_carlo_snr_eval(
                 sigma_px=base_sim_cfg.sigma_px,
                 imu=base_sim_cfg.imu_noise,
             )
-            sim_cfg = SimScenarioConfig(
-                mode="excited",
-                duration_s=duration_s,
-                keyframe_rate_hz=keyframe_rate_hz,
+            sim_cfg = replace(
+                base_sim_cfg,
                 snr_out_db=float(snr_db),
                 sigma_tau_0_s=sigma_tau_s,
-                num_visual_points=num_visual_points,
                 lambda_0=swf_cfg.lambda_0,
-                temp_true_c=base_sim_cfg.temp_true_c,
-                temp_assumed_c=base_sim_cfg.temp_true_c,
-                r_bc=base_sim_cfg.r_bc.copy(),
-                p_bc_m=base_sim_cfg.p_bc_m.copy(),
-                p_bs_m=base_sim_cfg.p_bs_m.copy(),
-                p_bm_m=base_sim_cfg.p_bm_m.copy(),
-                sigma_px=base_sim_cfg.sigma_px,
-                imu_noise=base_sim_cfg.imu_noise,
+            )
+            config_by_snr.append(
+                {
+                    "snr_db": float(snr_db),
+                    "sim": _to_jsonable(sim_cfg),
+                    "swf": _to_jsonable(swf_cfg),
+                    "eskf": _to_jsonable(EskfConfig(swf=swf_cfg)),
+                }
+            )
+            swf_rows: list[tuple[float, float, float, float]] = []
+            eskf_rows: list[tuple[float, float, float, float]] = []
+            failures: dict[str, int] = {}
+            all_sigma_innov: list[float] = []
+            marginalizations = trials_with_marginalization = resets = 0
+            trial_seeds = master_rng.integers(0, 2**31 - 1, size=n_trials)
+            tasks = [
+                (int(s), room_cfg, sim_cfg, swf_cfg, temp_assumed_c, bootstrap_mode)
+                for s in trial_seeds
+            ]
+            results = (
+                pool.map(_eval_single_trial, tasks)
+                if pool is not None
+                else map(_eval_single_trial, tasks)
             )
 
-            swf_err = np.empty(n_trials, dtype=np.float64)
-            swf_true = np.empty(n_trials, dtype=np.float64)
-            swf_sig = np.empty(n_trials, dtype=np.float64)
-            swf_ang = np.empty(n_trials, dtype=np.float64)
-
-            eskf_err = np.empty(n_trials, dtype=np.float64)
-            eskf_true = np.empty(n_trials, dtype=np.float64)
-            eskf_sig = np.empty(n_trials, dtype=np.float64)
-            eskf_ang = np.empty(n_trials, dtype=np.float64)
-
-            all_sigma_innov: list[float] = []
-            trial_seeds = master_rng.integers(0, 2**31 - 1, size=n_trials)
-            tasks = [(int(s), room_cfg, sim_cfg, swf_cfg, temp_assumed_c) for s in trial_seeds]
-            if pool is not None:
-                results = list(pool.map(_eval_single_trial, tasks))
-            else:
-                results = [_eval_single_trial(task) for task in tasks]
-
-            for idx, (swf_r, eskf_r, innov_stds) in enumerate(results):
-                swf_err[idx], swf_true[idx], swf_sig[idx], swf_ang[idx] = swf_r
-                eskf_err[idx], eskf_true[idx], eskf_sig[idx], eskf_ang[idx] = eskf_r
-                all_sigma_innov.extend(innov_stds)
+            for result in results:
+                if result.swf is not None:
+                    swf_rows.append(result.swf)
+                if result.eskf is not None:
+                    eskf_rows.append(result.eskf)
+                for failure in result.failures:
+                    failures[failure] = failures.get(failure, 0) + 1
+                all_sigma_innov.extend(result.innov_stds)
+                marginalizations += result.marginalizations
+                trials_with_marginalization += int(result.marginalizations > 0)
+                resets += result.resets
 
             sigma_tau_pred = float(np.median(all_sigma_innov)) if all_sigma_innov else sigma_tau_s
             t_gate_gated_s = min(
@@ -475,14 +598,20 @@ def run_monte_carlo_snr_eval(
                 zzb_gated_d_m=zzb_gated_d_m,
                 t_gate_wide_s=t_gate_wide_s,
                 t_gate_gated_s=t_gate_gated_s,
-                swf=_summarize_metrics(swf_err, swf_true, swf_sig, swf_ang),
-                eskf=_summarize_metrics(eskf_err, eskf_true, eskf_sig, eskf_ang),
+                swf=_summarize_trials(swf_rows),
+                eskf=_summarize_trials(eskf_rows),
+                swf_successes=len(swf_rows),
+                eskf_successes=len(eskf_rows),
+                failures=failures,
+                swf_marginalizations=marginalizations,
+                swf_trials_with_marginalization=trials_with_marginalization,
+                swf_resets=resets,
             )
             points.append(pt)
             print(
                 f"[swf_eval] SNR={snr_db:5.1f} dB done: "
-                f"SWF rmse={pt.swf.rmse_d_m * 1e3:.2f}mm nees={pt.swf.nees_mean:.3f} "
-                f"| ESKF rmse={pt.eskf.rmse_d_m * 1e3:.2f}mm nees={pt.eskf.nees_mean:.3f}",
+                f"SWF success={pt.swf_successes}/{n_trials}, marginalizations={marginalizations} "
+                f"| ESKF success={pt.eskf_successes}/{n_trials}",
                 file=sys.stderr,
                 flush=True,
             )
@@ -502,6 +631,12 @@ def run_monte_carlo_snr_eval(
             "keyframe_rate_hz": keyframe_rate_hz,
             "num_visual_points": num_visual_points,
             "lm_max_iters": lm_max_iters,
+            "bootstrap_mode": bootstrap_mode,
+            "clock_offset_s": clock_offset_s,
+            "startup_static_s": startup_s,
+            "workers": eff_workers,
+            "config_by_snr": config_by_snr,
+            "room": _to_jsonable(room_cfg),
             "t_gate_wide_s": t_gate_wide_s,
             "c_mps": c_mps,
             "room_bounds_m": {
@@ -515,24 +650,31 @@ def run_monte_carlo_snr_eval(
 
 
 def format_markdown_table(report: MonteCarloEvalReport) -> str:
-    """Render concise Markdown comparison table for Monte-Carlo NEES/CRLB/ZZB results."""
+    """Report successful-trial metrics without disguising failed/undersized sweeps."""
+
+    def cells(metrics: EstimatorMetrics | None, completed: int, n: int) -> str:
+        if metrics is None:
+            return f"N/A | N/A | FAIL ({completed}/{n})"
+        status = (
+            "FAIL"
+            if completed != n or not metrics.in_nees_95_bounds
+            else ("PASS" if n >= 100 else "BLOCKED (<100 trials)")
+        )
+        return (
+            f"{metrics.rmse_d_m * 1e3:.2f} | {metrics.nees_mean:.3f} | {status} ({completed}/{n})"
+        )
+
     lines = [
-        "| SNR (dB) | CRLB (mm) | ZZB_gated (mm) | ZZB_wide (mm) "
-        "| SWF RMSE (mm) | SWF NEES | SWF 95% | ESKF RMSE (mm) | ESKF NEES | ESKF 95% |",
-        "| ---: | ---: | ---: | ---: | ---: | ---: | :---: | ---: | ---: | :---: |",
+        "| SNR (dB) | CRLB (mm) | ZZB gated (mm) | ZZB wide (mm) "
+        "| SWF RMSE (mm) | SWF NEES | SWF NEES gate | ESKF RMSE (mm) "
+        "| ESKF NEES | ESKF NEES gate | SWF margins |",
+        "| ---: | ---: | ---: | ---: | ---: | ---: | :---: | ---: | ---: | :---: | ---: |",
     ]
     for pt in report.points:
         lines.append(
-            f"| {pt.snr_out_db:6.1f} "
-            f"| {pt.crlb_d_m * 1e3:8.2f} "
-            f"| {pt.zzb_gated_d_m * 1e3:12.2f} "
-            f"| {pt.zzb_wide_d_m * 1e3:11.2f} "
-            f"| {pt.swf.rmse_d_m * 1e3:11.2f} "
-            f"| {pt.swf.nees_mean:7.3f} "
-            f"| {'PASS' if pt.swf.in_nees_95_bounds else 'FAIL'} "
-            f"| {pt.eskf.rmse_d_m * 1e3:12.2f} "
-            f"| {pt.eskf.nees_mean:8.3f} "
-            f"| {'PASS' if pt.eskf.in_nees_95_bounds else 'FAIL'} |"
+            f"| {pt.snr_out_db:.1f} | {pt.crlb_d_m * 1e3:.2f} | {pt.zzb_gated_d_m * 1e3:.2f} "
+            f"| {pt.zzb_wide_d_m * 1e3:.2f} | {cells(pt.swf, pt.swf_successes, pt.n_trials)} "
+            f"| {cells(pt.eskf, pt.eskf_successes, pt.n_trials)} | {pt.swf_marginalizations} |"
         )
     return "\n".join(lines)
 
@@ -568,6 +710,10 @@ def main() -> int:
     parser.add_argument("--trials", type=int, default=DEFAULT_N_TRIALS)
     parser.add_argument("--seed", type=int, default=DEFAULT_SEED)
     parser.add_argument("--unknown-temp", action="store_true")
+    parser.add_argument("--duration", type=float, default=DEFAULT_DURATION_S)
+    parser.add_argument("--snr", type=float, nargs="+", default=DEFAULT_SNR_DB_LIST)
+    parser.add_argument("--bootstrap", choices=("sensor", "oracle"), default="sensor")
+    parser.add_argument("--clock-offset", type=float, default=DEFAULT_CLOCK_OFFSET_S)
     parser.add_argument("--workers", type=int, default=None)
     parser.add_argument("--out-json", type=Path, default=None)
     args = parser.parse_args()
@@ -577,6 +723,10 @@ def main() -> int:
         seed=args.seed,
         temperature_known=not args.unknown_temp,
         max_workers=args.workers,
+        duration_s=args.duration,
+        snr_db_list=tuple(args.snr),
+        bootstrap_mode=args.bootstrap,
+        clock_offset_s=args.clock_offset,
     )
     print(format_markdown_table(report))
     if args.out_json is not None:

@@ -179,6 +179,8 @@ class SimScenarioConfig:
 
     mode: ScenarioMode = "excited"
     duration_s: float = 4.0
+    startup_static_s: float = 0.0
+    startup_ramp_s: float = 0.4
     keyframe_rate_hz: float = 10.0
     imu_rate_hz: float = 250.0
     sonar_rate_hz: float = 6.25
@@ -361,7 +363,24 @@ def _trajectory_state(
         a_w = -amp * freq * freq * np.sin(freq * t_s + phase)
         return p_w, v_w, a_w, r_wb, omega_b
 
-    # Default: "excited" multi-axis smooth trajectory for full observability of (d_perp, n, dt).
+    # Default: "excited" multi-axis trajectory. The evaluator can prepend a
+    # stationary interval and C2 time warp (continuous position, velocity, acceleration).
+    motion_rate = 1.0
+    motion_accel = 0.0
+    if cfg.startup_static_s > 0.0:
+        elapsed = t_s - cfg.startup_static_s
+        ramp = cfg.startup_ramp_s
+        if elapsed <= 0.0:
+            t_s, motion_rate = 0.0, 0.0
+        elif elapsed < ramp:
+            u = elapsed / ramp
+            t_s = ramp * (u**3 - 0.5 * u**4)
+            motion_rate = 3.0 * u**2 - 2.0 * u**3
+            motion_accel = (6.0 * u - 6.0 * u**2) / ramp
+        else:
+            t_s = elapsed - 0.5 * ramp
+
+    # Excited trajectory for full observability of (d_perp, n, dt).
     amp = np.array([0.22, 0.18, 0.25], dtype=np.float64)
     freq = np.array(
         [2.0 * math.pi * 0.35, 2.0 * math.pi * 0.28, 2.0 * math.pi * 0.45],
@@ -386,7 +405,13 @@ def _trajectory_state(
     dt = 1e-4
     r_wb = _rot_at(t_s)
     omega_b = log_so3(_rot_at(t_s - dt).T @ _rot_at(t_s + dt)) / (2.0 * dt)
-    return p_w, v_w, a_w, r_wb, omega_b
+    return (
+        p_w,
+        v_w * motion_rate,
+        a_w * motion_rate**2 + v_w * motion_accel,
+        r_wb,
+        omega_b * motion_rate,
+    )
 
 
 def _compute_sigma_tau_s(cfg: SimScenarioConfig) -> float:
@@ -445,6 +470,15 @@ def simulate_swf_sequence(
     """Generate a deterministic, seeded 3D box-room SWF simulation sequence."""
     eff_room = SimRoomConfig() if room is None else room
     eff_cfg = SimScenarioConfig() if config is None else config
+    if not (
+        math.isfinite(eff_cfg.startup_static_s)
+        and eff_cfg.startup_static_s >= 0.0
+        and math.isfinite(eff_cfg.startup_ramp_s)
+        and eff_cfg.startup_ramp_s > 0.0
+    ):
+        raise ValueError("Startup durations must be finite; ramp must be positive")
+    if eff_cfg.startup_static_s > 0.0 and eff_cfg.mode != "excited":
+        raise ValueError("Stationary startup is supported for the excited trajectory")
     rng = np.random.default_rng(seed)
 
     dt_kf = 1.0 / eff_cfg.keyframe_rate_hz
@@ -526,7 +560,10 @@ def simulate_swf_sequence(
                         acc_m_s2=acc_m,
                     )
                 )
-            preint = preintegrator.integrate(merged, bg_bar=bg_true, ba_bar=ba_true)
+            # With stationary startup the estimator has no oracle bias values.
+            bg_bar = np.zeros(3, dtype=np.float64) if eff_cfg.startup_static_s > 0.0 else bg_true
+            ba_bar = np.zeros(3, dtype=np.float64) if eff_cfg.startup_static_s > 0.0 else ba_true
+            preint = preintegrator.integrate(merged, bg_bar=bg_bar, ba_bar=ba_bar)
             imu_seg = SimImuSegment(
                 frame_i=k - 1,
                 frame_j=k,

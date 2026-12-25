@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import math
 from collections.abc import Sequence
+from copy import deepcopy
 from dataclasses import dataclass
 
 import numpy as np
@@ -783,6 +784,8 @@ class SwfBackend:
         d_prior_sigma_m: float = 0.05,
     ) -> SwfEstimate:
         """Initialize the SWF backend with an explicit state, plane, and gauge anchor prior."""
+        if t_ns < 0 or frame_id < 0:
+            raise ValueError("Initial frame ID and timestamp must be non-negative")
         if not math.isfinite(init_dt_clock_s):
             raise ValueError("init_dt_clock_s must be finite")
         if normal_prior_sigma_rad is not None and (
@@ -1619,6 +1622,21 @@ class SwfBackend:
         *,
         new_plane_override: PlaneState | None = None,
     ) -> None:
+        """Apply a reset transactionally, preserving the last committed graph on failure."""
+        snapshot = deepcopy(self.__dict__, {id(self.cfg): self.cfg})
+        try:
+            self._partial_reset(reason, sonar_packet, new_plane_override=new_plane_override)
+        except Exception:
+            self.__dict__.update(snapshot)
+            raise
+
+    def _partial_reset(
+        self,
+        reason: ResetReason,
+        sonar_packet: AcousticPacket | None = None,
+        *,
+        new_plane_override: PlaneState | None = None,
+    ) -> None:
         """Reset plane and old window while preserving converged kinematics & dt (Spec §4.2)."""
         if not self._initialized or not self._window or self._plane is None:
             raise RuntimeError("SwfBackend must be initialized before partial_reset")
@@ -1756,9 +1774,45 @@ class SwfBackend:
 
     def process_keyframe(self, kf: KeyframeInput) -> SwfEstimate:
         """Ingest one frame/keyframe, gate sonar, solve IRLS+LM, check reset, and marginalize."""
-        if not self._initialized or self._plane is None:
+        if not self._initialized or not self._window or self._plane is None:
             raise RuntimeError("SwfBackend must be initialized before process_keyframe")
 
+        prev = self._window[-1]
+        if kf.frame_id <= prev.frame_id:
+            raise ValueError("Keyframe IDs must be strictly increasing")
+        if kf.timestamp_boottime_ns <= prev.timestamp_boottime_ns:
+            raise ValueError("Keyframe timestamps must be strictly increasing")
+        if kf.acoustic_packet is not None and kf.acoustic_packet.timestamp_boottime_ns < 0:
+            raise ValueError("Acoustic timestamp must be non-negative")
+        preint = kf.imu_preint
+        if preint is not None and preint.imu_valid:
+            if not math.isfinite(preint.dt_ij_s) or preint.dt_ij_s <= 0.0:
+                raise ValueError("Valid IMU preintegration requires positive finite duration")
+            arrays = (
+                preint.delta_r,
+                preint.delta_v_m_s,
+                preint.delta_p_m,
+                preint.covariance_15x15,
+                preint.covariance_9x9,
+                preint.bg_bar_rad_s,
+                preint.ba_bar_m_s2,
+                preint.j_r_bg,
+                preint.j_v_bg,
+                preint.j_v_ba,
+                preint.j_p_bg,
+                preint.j_p_ba,
+            )
+            if not all(np.all(np.isfinite(a)) for a in arrays):
+                raise ValueError("IMU preintegration contains non-finite values")
+        snapshot = deepcopy(self.__dict__, {id(self.cfg): self.cfg})
+        try:
+            return self._process_keyframe(kf)
+        except Exception:
+            self.__dict__.update(snapshot)
+            raise
+
+    def _process_keyframe(self, kf: KeyframeInput) -> SwfEstimate:
+        assert self._plane is not None
         prev_frame = self._window[-1]
         pred_state = self._predict_state_from_imu(prev_frame.state, kf.imu_preint)
         pred_cov_19 = self._predicted_gating_cov_19(prev_frame, kf.imu_preint)
@@ -1841,7 +1895,7 @@ class SwfBackend:
         margin_strategy: MarginStrategy = "MARGIN_OLD"
 
         if reset_triggered:
-            self.partial_reset(reset_reason, kf.acoustic_packet)
+            self._partial_reset(reset_reason, kf.acoustic_packet)
         elif len(self._window) > self.cfg.window_size:
             if len(self._window) >= 3 and not self._window[-2].is_keyframe:
                 margin_strategy = "MARGIN_SECOND_NEW"

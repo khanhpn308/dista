@@ -125,6 +125,9 @@ class SwfBackend {
   [[nodiscard]] int WindowSize() const;
 
  private:
+  [[nodiscard]] bool ProcessKeyframeImpl(const KeyframeInput& kf, SwfEstimate* out);
+  [[nodiscard]] bool PartialResetImpl(ResetReason reason, const AcousticPacket* sonar_packet,
+                                      const PlaneState* new_plane_override);
   SwfConfig cfg_{};
   bool initialized_ = false;
   std::unique_ptr<Workspace> ws_;
