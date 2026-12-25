@@ -19,6 +19,10 @@
 
 #include "dista/dsp/chirp_generator.hpp"
 #include "dista/dsp/sonar_dsp.hpp"
+#include "dista/swf/adaptive_eskf.hpp"
+#include "dista/swf/swf_backend.hpp"
+#include "dista/swf/swf_factors.hpp"
+#include "dista/swf/swf_types.hpp"
 #include "dista/vio/camera_model.hpp"
 #include "dista/vio/imu_preintegration.hpp"
 #include "dista/vio/planar_homography.hpp"
@@ -990,6 +994,776 @@ TEST(ModuleBGoldenTest, MatchesPythonPlanarHomography) {
                    &max_abs, &max_rel, "svd_t_over_d");
 
   std::cout << "[GOLDEN planar_homography] max_abs=" << max_abs << " max_rel=" << max_rel << "\n";
+}
+
+dista::swf::PlaneState ParsePlaneState(const JsonValue& j) {
+  dista::swf::PlaneState p;
+  p.normal_w = ParseVector<3>(j.At("normal_w"));
+  p.basis_bn = ParseMatrix<3, 2>(j.At("basis_bn"));
+  p.d_m = j.At("d_m").AsDouble();
+  return p;
+}
+
+dista::vio::ImuPreintegrationResult ParsePreintResult(const JsonValue& j) {
+  dista::vio::ImuPreintegrationResult r;
+  r.delta_r = ParseMatrix<3, 3>(j.At("delta_r"));
+  r.delta_v_m_s = ParseVector<3>(j.At("delta_v_m_s"));
+  r.delta_p_m = ParseVector<3>(j.At("delta_p_m"));
+  r.dt_ij_s = j.At("dt_ij_s").AsDouble();
+  r.covariance_15x15 = ParseMatrix<15, 15>(j.At("covariance_15x15"));
+  r.covariance_9x9 = ParseMatrix<9, 9>(j.At("covariance_9x9"));
+  r.bg_bar_rad_s = ParseVector<3>(j.At("bg_bar_rad_s"));
+  r.ba_bar_m_s2 = ParseVector<3>(j.At("ba_bar_m_s2"));
+  r.j_r_bg = ParseMatrix<3, 3>(j.At("j_r_bg"));
+  r.j_v_bg = ParseMatrix<3, 3>(j.At("j_v_bg"));
+  r.j_v_ba = ParseMatrix<3, 3>(j.At("j_v_ba"));
+  r.j_p_bg = ParseMatrix<3, 3>(j.At("j_p_bg"));
+  r.j_p_ba = ParseMatrix<3, 3>(j.At("j_p_ba"));
+  r.imu_valid = j.At("imu_valid").AsBool();
+  r.num_steps = j.At("num_steps").AsInt();
+  return r;
+}
+
+Eigen::MatrixXd ParseDynamicMatrix(const JsonValue& val) {
+  const auto& rows = val.AsArray();
+  const auto r_cnt = static_cast<Eigen::Index>(rows.size());
+  const auto c_cnt = r_cnt > 0 ? static_cast<Eigen::Index>(rows[0].AsArray().size()) : 0;
+  Eigen::MatrixXd out(r_cnt, c_cnt);
+  for (Eigen::Index r = 0; r < r_cnt; ++r) {
+    const auto& cols = rows[static_cast<std::size_t>(r)].AsArray();
+    for (Eigen::Index c = 0; c < c_cnt; ++c) {
+      out(r, c) = cols[static_cast<std::size_t>(c)].AsDouble();
+    }
+  }
+  return out;
+}
+
+Eigen::VectorXd ParseDynamicVector(const JsonValue& val) {
+  const auto& arr = val.AsArray();
+  Eigen::VectorXd out(static_cast<Eigen::Index>(arr.size()));
+  for (Eigen::Index i = 0; i < out.size(); ++i) {
+    out(i) = arr[static_cast<std::size_t>(i)].AsDouble();
+  }
+  return out;
+}
+
+std::string MarginStrategyToStr(dista::swf::MarginStrategy s) {
+  return s == dista::swf::MarginStrategy::kMarginOld ? "MARGIN_OLD" : "MARGIN_SECOND_NEW";
+}
+
+std::string ResetReasonToStr(dista::swf::ResetReason r) {
+  switch (r) {
+    case dista::swf::ResetReason::kNone:
+      return "NONE";
+    case dista::swf::ResetReason::kVisualInlierDrop:
+      return "VISUAL_INLIER_DROP";
+    case dista::swf::ResetReason::kSonarStepJump:
+      return "SONAR_STEP_JUMP";
+    case dista::swf::ResetReason::kChi2DofBlowup:
+      return "CHI2_DOF_BLOWUP";
+    case dista::swf::ResetReason::kFrontendFlag:
+      return "FRONTEND_FLAG";
+  }
+  return "UNKNOWN";
+}
+
+std::string GatingRejectReasonToStr(dista::swf::GatingRejectReason r) {
+  switch (r) {
+    case dista::swf::GatingRejectReason::kNone:
+      return "";
+    case dista::swf::GatingRejectReason::kClipped:
+      return "CLIPPED";
+    case dista::swf::GatingRejectReason::kNoCandidates:
+      return "NO_CANDIDATES";
+    case dista::swf::GatingRejectReason::kLowPsr:
+      return "LOW_PSR";
+    case dista::swf::GatingRejectReason::kInvalidFactor:
+      return "INVALID_FACTOR";
+    case dista::swf::GatingRejectReason::kMahaGate:
+      return "MAHA_GATE";
+    case dista::swf::GatingRejectReason::kSignMismatch:
+      return "SIGN_MISMATCH";
+    case dista::swf::GatingRejectReason::kDopplerGate:
+      return "DOPPLER_GATE";
+  }
+  return "UNKNOWN";
+}
+
+void CheckPoseState(const dista::vio::PoseState& actual, const JsonValue& exp, double atol,
+                    double rtol, double* max_abs, double* max_rel, const char* label) {
+  const auto e = ParsePoseState(exp);
+  TrackMatrixClose(actual.rotation_wb, e.rotation_wb, atol, rtol, max_abs, max_rel, label);
+  TrackMatrixClose(actual.position_w_m, e.position_w_m, atol, rtol, max_abs, max_rel, label);
+  TrackMatrixClose(actual.velocity_w_m_s, e.velocity_w_m_s, atol, rtol, max_abs, max_rel, label);
+  TrackMatrixClose(actual.gyro_bias_rad_s, e.gyro_bias_rad_s, atol, rtol, max_abs, max_rel, label);
+  TrackMatrixClose(actual.acc_bias_m_s2, e.acc_bias_m_s2, atol, rtol, max_abs, max_rel, label);
+}
+
+void CheckPlaneState(const dista::swf::PlaneState& actual, const JsonValue& exp, double atol,
+                     double rtol, double* max_abs, double* max_rel, const char* label) {
+  const auto e = ParsePlaneState(exp);
+  TrackMatrixClose(actual.normal_w, e.normal_w, atol, rtol, max_abs, max_rel, label);
+  TrackMatrixClose(actual.basis_bn, e.basis_bn, atol, rtol, max_abs, max_rel, label);
+  TrackScalarClose(actual.d_m, e.d_m, atol, rtol, max_abs, max_rel, label);
+}
+
+void CheckSwfEstimate(const dista::swf::SwfEstimate& actual, const JsonValue& exp, double atol,
+                      double rtol, double* max_abs, double* max_rel, const char* label) {
+  EXPECT_EQ(actual.initialized, exp.At("initialized").AsBool()) << label;
+  EXPECT_EQ(actual.timestamp_boottime_ns, exp.At("timestamp_boottime_ns").AsInt64()) << label;
+  EXPECT_EQ(actual.acoustic_accepted, exp.At("acoustic_accepted").AsBool()) << label;
+  EXPECT_EQ(actual.visual_inliers, exp.At("visual_inliers").AsInt()) << label;
+  EXPECT_EQ(actual.num_lm_iters, exp.At("num_lm_iters").AsInt()) << label;
+  EXPECT_EQ(actual.window_len, exp.At("window_len").AsInt()) << label;
+  EXPECT_EQ(actual.reset_triggered, exp.At("reset_triggered").AsBool()) << label;
+  EXPECT_EQ(MarginStrategyToStr(actual.margin_strategy), exp.At("margin_strategy").AsString())
+      << label;
+  EXPECT_EQ(ResetReasonToStr(actual.reset_reason), exp.At("reset_reason").AsString()) << label;
+  CheckPoseState(actual.state, exp.At("state"), atol, rtol, max_abs, max_rel, label);
+  CheckPlaneState(actual.plane, exp.At("plane"), atol, rtol, max_abs, max_rel, label);
+  TrackScalarClose(actual.dt_clock_s, exp.At("dt_clock_s").AsDouble(), atol, rtol, max_abs, max_rel,
+                   label);
+  TrackScalarClose(actual.d_perp_m, exp.At("d_perp_m").AsDouble(), atol, rtol, max_abs, max_rel,
+                   label);
+  TrackScalarClose(actual.sigma_d_m, exp.At("sigma_d_m").AsDouble(), atol, rtol, max_abs, max_rel,
+                   label);
+  TrackScalarClose(actual.chi2_dof, exp.At("chi2_dof").AsDouble(), atol, rtol, max_abs, max_rel,
+                   label);
+}
+
+void CheckEskfEstimate(const dista::swf::EskfEstimate& actual, const JsonValue& exp, double atol,
+                       double rtol, double* max_abs, double* max_rel, const char* label) {
+  EXPECT_EQ(actual.initialized, exp.At("initialized").AsBool()) << label;
+  EXPECT_EQ(actual.timestamp_boottime_ns, exp.At("timestamp_boottime_ns").AsInt64()) << label;
+  EXPECT_EQ(actual.acoustic_accepted, exp.At("acoustic_accepted").AsBool()) << label;
+  EXPECT_EQ(actual.visual_inliers, exp.At("visual_inliers").AsInt()) << label;
+  EXPECT_EQ(actual.clone_active, exp.At("clone_active").AsBool()) << label;
+  CheckPoseState(actual.state, exp.At("state"), atol, rtol, max_abs, max_rel, label);
+  CheckPlaneState(actual.plane, exp.At("plane"), atol, rtol, max_abs, max_rel, label);
+  TrackScalarClose(actual.dt_clock_s, exp.At("dt_clock_s").AsDouble(), atol, rtol, max_abs, max_rel,
+                   label);
+  TrackScalarClose(actual.d_perp_m, exp.At("d_perp_m").AsDouble(), atol, rtol, max_abs, max_rel,
+                   label);
+  TrackScalarClose(actual.sigma_d_m, exp.At("sigma_d_m").AsDouble(), atol, rtol, max_abs, max_rel,
+                   label);
+  if (exp.AsObject().count("covariance_19x19") > 0U) {
+    TrackMatrixClose(actual.covariance_19x19, ParseMatrix<19, 19>(exp.At("covariance_19x19")), atol,
+                     rtol, max_abs, max_rel, label);
+  }
+}
+
+dista::swf::KeyframeInput ParseSwfKeyframe(const JsonValue& j) {
+  dista::swf::KeyframeInput kf;
+  kf.frame_id = j.At("frame_id").AsInt64();
+  kf.timestamp_boottime_ns = j.At("timestamp_boottime_ns").AsInt64();
+  kf.gyro_at_kf_rad_s = ParseVector<3>(j.At("gyro_at_kf_rad_s"));
+  if (!j.At("ref_frame_id").IsNull()) {
+    kf.has_ref_frame_id = true;
+    kf.ref_frame_id = j.At("ref_frame_id").AsInt64();
+  }
+  if (!j.At("imu_preint").IsNull()) {
+    kf.has_imu_preint = true;
+    kf.imu_preint = ParsePreintResult(j.At("imu_preint"));
+  }
+  const auto& vis_arr = j.At("visual_observations").AsArray();
+  kf.num_visual_obs = vis_arr.size();
+  for (std::size_t i = 0U; i < vis_arr.size(); ++i) {
+    const auto& v = vis_arr[i];
+    kf.visual_obs[i].track_id = v.At("track_id").AsInt64();
+    kf.visual_obs[i].u_bar_i = ParseVector<2>(v.At("u_bar_i"));
+    kf.visual_obs[i].u_bar_j = ParseVector<2>(v.At("u_bar_j"));
+    kf.visual_obs[i].lambda_min = v.At("lambda_min").AsDouble();
+    kf.visual_obs[i].fx_px = v.At("fx_px").AsDouble();
+    kf.visual_obs[i].fy_px = v.At("fy_px").AsDouble();
+  }
+  const auto& ac_arr = j.At("acoustic_candidates").AsArray();
+  if (!ac_arr.empty()) {
+    kf.has_acoustic_packet = true;
+    kf.acoustic_packet.timestamp_boottime_ns = kf.timestamp_boottime_ns;
+    kf.acoustic_packet.is_unclipped = true;
+    kf.acoustic_packet.has_temperature = true;
+    kf.acoustic_packet.temperature_c = 25.0;
+    kf.acoustic_packet.num_candidates = ac_arr.size();
+    for (std::size_t i = 0U; i < ac_arr.size(); ++i) {
+      kf.acoustic_packet.candidates[i].tau_echo_s = ac_arr[i].At("tau_echo_s").AsDouble();
+      kf.acoustic_packet.candidates[i].psr = ac_arr[i].At("psr").AsDouble();
+      kf.acoustic_packet.candidates[i].radial_vel_mps = ac_arr[i].At("radial_vel_mps").AsDouble();
+    }
+  }
+  return kf;
+}
+
+TEST(ModuleCGolden, ManifoldAndParallelTransport) {
+  const std::string raw = LoadFile(DISTA_MODULE_C_GOLDEN_PATH);
+  const JsonValue root = JsonParser(raw).Parse();
+  const double atol = root.At("atol").AsDouble();
+  const double rtol = root.At("rtol").AsDouble();
+  const JsonValue& sec = root.At("manifold_and_pt");
+  double max_abs = 0.0;
+  double max_rel = 0.0;
+
+  for (const char* name : {"small", "general", "antipodal"}) {
+    const auto& c = sec.At("log_s2").At(name);
+    Eigen::Vector3d out;
+    ASSERT_TRUE(
+        dista::vio::LogS2(ParseVector<3>(c.At("n_bar")), ParseVector<3>(c.At("n_hat")), &out));
+    TrackMatrixClose(out, ParseVector<3>(c.At("expected")), atol, rtol, &max_abs, &max_rel, name);
+  }
+  for (const char* name : {"general", "antipodal"}) {
+    const auto& c = sec.At("parallel_transport_rotation").At(name);
+    Eigen::Matrix3d out;
+    ASSERT_TRUE(dista::vio::ParallelTransportRotation(ParseVector<3>(c.At("n_old")),
+                                                      ParseVector<3>(c.At("n_new")), &out));
+    TrackMatrixClose(out, ParseMatrix<3, 3>(c.At("expected")), atol, rtol, &max_abs, &max_rel,
+                     name);
+  }
+  {
+    const auto& c = sec.At("parallel_transport_basis").At("general");
+    Eigen::Matrix<double, 3, 2> out;
+    ASSERT_TRUE(dista::vio::ParallelTransportBasis(ParseVector<3>(c.At("n_old")),
+                                                   ParseVector<3>(c.At("n_new")),
+                                                   ParseMatrix<3, 2>(c.At("b_old")), &out));
+    TrackMatrixClose(out, ParseMatrix<3, 2>(c.At("expected")), atol, rtol, &max_abs, &max_rel,
+                     "pt_basis_general");
+  }
+  {
+    const auto& c = sec.At("parallel_transport_basis").At("multi_step");
+    const auto& seq = c.At("n_seq").AsArray();
+    const auto& exp_steps = c.At("expected_b_steps").AsArray();
+    Eigen::Matrix<double, 3, 2> b_cur = ParseMatrix<3, 2>(c.At("b_init"));
+    for (std::size_t i = 0U; i < exp_steps.size(); ++i) {
+      Eigen::Matrix<double, 3, 2> b_next;
+      ASSERT_TRUE(dista::vio::ParallelTransportBasis(ParseVector<3>(seq[i]),
+                                                     ParseVector<3>(seq[i + 1U]), b_cur, &b_next));
+      TrackMatrixClose(b_next, ParseMatrix<3, 2>(exp_steps[i]), atol, rtol, &max_abs, &max_rel,
+                       "pt_basis_step");
+      b_cur = b_next;
+    }
+  }
+  {
+    const auto& c = sec.At("plane_boxplus");
+    Eigen::Vector3d n_out;
+    Eigen::Matrix<double, 3, 2> b_out;
+    double d_out = 0.0;
+    ASSERT_TRUE(dista::vio::PlaneBoxplus(ParseVector<3>(c.At("normal_w")),
+                                         ParseMatrix<3, 2>(c.At("basis_bn")),
+                                         c.At("d_m").AsDouble(), ParseVector<2>(c.At("dxi_pi")),
+                                         c.At("dd").AsDouble(), &n_out, &b_out, &d_out));
+    TrackMatrixClose(n_out, ParseVector<3>(c.At("expected_normal_w")), atol, rtol, &max_abs,
+                     &max_rel, "boxplus_n");
+    TrackMatrixClose(b_out, ParseMatrix<3, 2>(c.At("expected_basis_bn")), atol, rtol, &max_abs,
+                     &max_rel, "boxplus_b");
+    TrackScalarClose(d_out, c.At("expected_d_m").AsDouble(), atol, rtol, &max_abs, &max_rel,
+                     "boxplus_d");
+  }
+  {
+    const auto& c = sec.At("plane_boxminus");
+    Eigen::Vector2d dxi;
+    double dd = 0.0;
+    ASSERT_TRUE(dista::vio::PlaneBoxminus(
+        ParseVector<3>(c.At("n_bar")), ParseMatrix<3, 2>(c.At("b_bar")), c.At("d_bar").AsDouble(),
+        ParseVector<3>(c.At("n_hat")), c.At("d_hat").AsDouble(), &dxi, &dd));
+    TrackMatrixClose(dxi, ParseVector<2>(c.At("expected_dxi_pi")), atol, rtol, &max_abs, &max_rel,
+                     "boxminus_dxi");
+    TrackScalarClose(dd, c.At("expected_dd").AsDouble(), atol, rtol, &max_abs, &max_rel,
+                     "boxminus_dd");
+  }
+  {
+    const auto& c = sec.At("wall_distance_and_jacobian");
+    double d_perp = 0.0;
+    Eigen::Matrix<double, 1, 9> j;
+    ASSERT_TRUE(dista::vio::WallDistanceAndJacobian(
+        ParseMatrix<3, 3>(c.At("r_wb")), ParseVector<3>(c.At("p_w")), ParseVector<3>(c.At("p_bc")),
+        ParseVector<3>(c.At("normal_w")), ParseMatrix<3, 2>(c.At("basis_bn")),
+        c.At("d_m").AsDouble(), &d_perp, &j));
+    TrackScalarClose(d_perp, c.At("expected_d_perp_m").AsDouble(), atol, rtol, &max_abs, &max_rel,
+                     "wall_d_perp");
+    TrackMatrixClose(j, ParseMatrix<1, 9>(c.At("expected_j_d_perp_1x9")), atol, rtol, &max_abs,
+                     &max_rel, "wall_j");
+  }
+  {
+    const auto& c = sec.At("gauge_invariant_distance_sigma");
+    double sigma = 0.0;
+    ASSERT_TRUE(dista::vio::GaugeInvariantDistanceSigma(
+        ParseMatrix<1, 9>(c.At("j_d_perp_1x9")), ParseMatrix<9, 9>(c.At("p_sub_9x9")), &sigma));
+    TrackScalarClose(sigma, c.At("expected_sigma_d_m").AsDouble(), atol, rtol, &max_abs, &max_rel,
+                     "gauge_sigma");
+  }
+  std::cout << "[GOLDEN modC_manifold] max_abs=" << max_abs << " max_rel=" << max_rel << "\n";
+}
+
+TEST(ModuleCGolden, FactorsAndJacobians) {
+  const std::string raw = LoadFile(DISTA_MODULE_C_GOLDEN_PATH);
+  const JsonValue root = JsonParser(raw).Parse();
+  const double atol = root.At("atol").AsDouble();
+  const double rtol = root.At("rtol").AsDouble();
+  const JsonValue& sec = root.At("factors_jacobians");
+  double max_abs = 0.0;
+  double max_rel = 0.0;
+
+  // Huber & Cauchy.
+  {
+    const auto& hc = sec.At("huber_cauchy");
+    const double hd = hc.At("huber_delta").AsDouble();
+    for (const char* name : {"huber_inside", "huber_outside"}) {
+      const auto& c = hc.At(name);
+      const auto r = dista::swf::HuberLossAndWeight(c.At("sq_norm").AsDouble(), hd);
+      TrackScalarClose(r.loss, c.At("loss").AsDouble(), atol, rtol, &max_abs, &max_rel, name);
+      TrackScalarClose(r.weight, c.At("weight").AsDouble(), atol, rtol, &max_abs, &max_rel, name);
+    }
+    const double cd = hc.At("cauchy_delta").AsDouble();
+    for (const char* name : {"cauchy_inside", "cauchy_outside"}) {
+      const auto& c = hc.At(name);
+      const auto r = dista::swf::CauchyLossAndWeight(c.At("sq_norm").AsDouble(), cd);
+      TrackScalarClose(r.loss, c.At("loss").AsDouble(), atol, rtol, &max_abs, &max_rel, name);
+      TrackScalarClose(r.weight, c.At("weight").AsDouble(), atol, rtol, &max_abs, &max_rel, name);
+    }
+  }
+
+  // Acoustic variance.
+  {
+    const auto& av = sec.At("acoustic_variance");
+    for (const char* name :
+         {"valid_with_temp", "valid_no_temp", "clipped_reject", "low_psr_reject"}) {
+      const auto& c = av.At(name);
+      dista::swf::SwfConfig cfg;
+      cfg.has_ambient_temp_sensor = c.At("has_ambient_temp_sensor").AsBool();
+      const bool has_temp = !c.At("temp_c").IsNull();
+      const double temp = has_temp ? c.At("temp_c").AsDouble() : 25.0;
+      const double var = dista::swf::ComputeAcousticVarianceS2(
+          c.At("tau_echo_s").AsDouble(), c.At("psr").AsDouble(), c.At("is_unclipped").AsBool(),
+          has_temp, temp, cfg);
+      if (c.AsObject().count("expected_is_inf") > 0U && c.At("expected_is_inf").AsBool()) {
+        EXPECT_TRUE(std::isinf(var)) << name;
+      } else {
+        TrackScalarClose(var, c.At("expected_var_s2").AsDouble(), atol, rtol, &max_abs, &max_rel,
+                         name);
+      }
+    }
+  }
+
+  // Acoustic exact, collocated, FEJ.
+  const auto& ae = sec.At("acoustic_exact");
+  const auto state_k = ParsePoseState(ae.At("state_k"));
+  const auto plane_ac = ParsePlaneState(ae.At("plane"));
+  const double dt_clock = ae.At("dt_clock_s").AsDouble();
+  const double tau_echo = ae.At("tau_echo_s").AsDouble();
+  const double dt_ak = ae.At("dt_ak_s").AsDouble();
+  const Eigen::Vector3d gyro = ParseVector<3>(ae.At("gyro_meas_rad_s"));
+  const double temp_c = ae.At("temp_c").AsDouble();
+
+  auto check_ac = [&](const dista::swf::AcousticFactorEval& ev, const JsonValue& exp,
+                      const char* label) {
+    EXPECT_EQ(ev.valid, exp.At("valid").AsBool()) << label;
+    TrackScalarClose(ev.residual, exp.At("residual").AsDouble(), atol, rtol, &max_abs, &max_rel,
+                     label);
+    TrackScalarClose(ev.tau_pred_s, exp.At("tau_pred_s").AsDouble(), atol, rtol, &max_abs, &max_rel,
+                     label);
+    TrackMatrixClose(ev.j_phi_k, ParseMatrix<1, 3>(exp.At("j_phi_k")), atol, rtol, &max_abs,
+                     &max_rel, label);
+    TrackMatrixClose(ev.j_p_k, ParseMatrix<1, 3>(exp.At("j_p_k")), atol, rtol, &max_abs, &max_rel,
+                     label);
+    TrackMatrixClose(ev.j_v_k, ParseMatrix<1, 3>(exp.At("j_v_k")), atol, rtol, &max_abs, &max_rel,
+                     label);
+    TrackMatrixClose(ev.j_bg_k, ParseMatrix<1, 3>(exp.At("j_bg_k")), atol, rtol, &max_abs, &max_rel,
+                     label);
+    TrackMatrixClose(ev.j_xi_pi, ParseMatrix<1, 2>(exp.At("j_xi_pi")), atol, rtol, &max_abs,
+                     &max_rel, label);
+    TrackMatrixClose(ev.j_d, ParseMatrix<1, 1>(exp.At("j_d")), atol, rtol, &max_abs, &max_rel,
+                     label);
+    TrackMatrixClose(ev.j_dt, ParseMatrix<1, 1>(exp.At("j_dt")), atol, rtol, &max_abs, &max_rel,
+                     label);
+  };
+
+  {
+    dista::swf::SwfConfig cfg;
+    cfg.p_bs_m = ParseVector<3>(ae.At("p_bs_m"));
+    cfg.p_bm_m = ParseVector<3>(ae.At("p_bm_m"));
+    cfg.has_ambient_temp_sensor = true;
+    dista::swf::AcousticFactorEval ev;
+    ASSERT_TRUE(dista::swf::EvaluateAcousticFactor(state_k, plane_ac, dt_clock, tau_echo, dt_ak,
+                                                   gyro, true, temp_c, cfg, nullptr, nullptr,
+                                                   nullptr, &ev));
+    check_ac(ev, ae.At("expected"), "acoustic_exact");
+
+    const auto& af = sec.At("acoustic_fej");
+    const auto fej_s = ParsePoseState(af.At("fej_state_k"));
+    const auto fej_pl = ParsePlaneState(af.At("fej_plane"));
+    const double fej_dt = af.At("fej_dt_clock_s").AsDouble();
+    ASSERT_TRUE(dista::swf::EvaluateAcousticFactor(state_k, plane_ac, dt_clock, tau_echo, dt_ak,
+                                                   gyro, true, temp_c, cfg, &fej_s, &fej_pl,
+                                                   &fej_dt, &ev));
+    check_ac(ev, af.At("expected"), "acoustic_fej");
+  }
+  {
+    const auto& ac = sec.At("acoustic_collocated");
+    dista::swf::SwfConfig cfg;
+    const Eigen::Vector3d p_ba = ParseVector<3>(ac.At("p_ba_m"));
+    cfg.p_bs_m = p_ba;
+    cfg.p_bm_m = p_ba;
+    cfg.use_collocated_approx = ac.At("use_collocated_approx").AsBool();
+    cfg.collocated_min_range_m = ac.At("collocated_min_range_m").AsDouble();
+    cfg.has_ambient_temp_sensor = true;
+    dista::swf::AcousticFactorEval ev;
+    ASSERT_TRUE(dista::swf::EvaluateAcousticFactor(state_k, plane_ac, dt_clock, tau_echo, dt_ak,
+                                                   gyro, true, temp_c, cfg, nullptr, nullptr,
+                                                   nullptr, &ev));
+    check_ac(ev, ac.At("expected"), "acoustic_collocated");
+  }
+
+  // Visual normalized covariance.
+  {
+    const auto& vc = sec.At("visual_norm_cov");
+    dista::swf::SwfConfig cfg;
+    cfg.sigma_px = vc.At("sigma_px").AsDouble();
+    cfg.lambda_0 = vc.At("lambda_0").AsDouble();
+    cfg.lambda_th = vc.At("lambda_th").AsDouble();
+    const double fx = vc.At("fx_px").AsDouble();
+    const double fy = vc.At("fy_px").AsDouble();
+    Eigen::Matrix2d cov;
+    ASSERT_TRUE(dista::swf::ComputeVisualCovarianceNorm(vc.At("valid").At("lambda_min").AsDouble(),
+                                                        fx, fy, cfg, &cov));
+    TrackMatrixClose(cov, ParseMatrix<2, 2>(vc.At("valid").At("expected_cov_2x2")), atol, rtol,
+                     &max_abs, &max_rel, "vis_norm_cov");
+    EXPECT_FALSE(dista::swf::ComputeVisualCovarianceNorm(
+        vc.At("below_lambda_th_reject").At("lambda_min").AsDouble(), fx, fy, cfg, &cov));
+  }
+
+  // Visual factor.
+  {
+    const auto& vf = sec.At("visual_factor");
+    dista::swf::SwfConfig cfg;
+    cfg.r_bc = ParseMatrix<3, 3>(vf.At("r_bc"));
+    cfg.p_bc_m = ParseVector<3>(vf.At("p_bc_m"));
+    dista::swf::VisualFactorEval ev;
+    ASSERT_TRUE(dista::swf::EvaluateVisualFactor(
+        ParsePoseState(vf.At("state_i")), ParsePoseState(vf.At("state_j")),
+        ParsePlaneState(vf.At("plane")), ParseVector<2>(vf.At("u_bar_i")),
+        ParseVector<2>(vf.At("uv_bar_j")), cfg, nullptr, nullptr, nullptr, &ev));
+    const auto& e = vf.At("expected");
+    EXPECT_EQ(ev.valid, e.At("valid").AsBool());
+    TrackScalarClose(ev.z_i_m, e.At("z_i_m").AsDouble(), atol, rtol, &max_abs, &max_rel, "vis_zi");
+    TrackScalarClose(ev.p_cj_z_m, e.At("p_cj_z_m").AsDouble(), atol, rtol, &max_abs, &max_rel,
+                     "vis_pcjz");
+    TrackMatrixClose(ev.residual, ParseVector<2>(e.At("residual")), atol, rtol, &max_abs, &max_rel,
+                     "vis_res");
+    TrackMatrixClose(ev.j_phi_i, ParseMatrix<2, 3>(e.At("j_phi_i")), atol, rtol, &max_abs, &max_rel,
+                     "vis_j_phi_i");
+    TrackMatrixClose(ev.j_p_i, ParseMatrix<2, 3>(e.At("j_p_i")), atol, rtol, &max_abs, &max_rel,
+                     "vis_j_p_i");
+    TrackMatrixClose(ev.j_phi_j, ParseMatrix<2, 3>(e.At("j_phi_j")), atol, rtol, &max_abs, &max_rel,
+                     "vis_j_phi_j");
+    TrackMatrixClose(ev.j_p_j, ParseMatrix<2, 3>(e.At("j_p_j")), atol, rtol, &max_abs, &max_rel,
+                     "vis_j_p_j");
+    TrackMatrixClose(ev.j_xi_pi, ParseMatrix<2, 2>(e.At("j_xi_pi")), atol, rtol, &max_abs, &max_rel,
+                     "vis_j_xi_pi");
+    TrackMatrixClose(ev.j_d, ParseMatrix<2, 1>(e.At("j_d")), atol, rtol, &max_abs, &max_rel,
+                     "vis_j_d");
+  }
+
+  // IMU factor FEJ.
+  {
+    const auto& im = sec.At("imu_factor_fej");
+    const auto fej_i = ParsePoseState(im.At("fej_state_i"));
+    const auto fej_j = ParsePoseState(im.At("fej_state_j"));
+    dista::vio::ImuFactorEvaluation ev;
+    ASSERT_TRUE(dista::swf::EvaluateImuFactorFej(
+        ParsePoseState(im.At("state_i")), ParsePoseState(im.At("state_j")),
+        ParsePreintResult(im.At("preint")), ParseVector<3>(im.At("gravity_w")), &fej_i, &fej_j,
+        &ev));
+    const auto& e = im.At("expected");
+    TrackMatrixClose(ev.residual, ParseVector<15>(e.At("residual")), atol, rtol, &max_abs, &max_rel,
+                     "imu_res");
+    TrackMatrixClose(ev.j_phi_i, ParseMatrix<15, 3>(e.At("j_phi_i")), atol, rtol, &max_abs,
+                     &max_rel, "imu_j_phi_i");
+    TrackMatrixClose(ev.j_p_i, ParseMatrix<15, 3>(e.At("j_p_i")), atol, rtol, &max_abs, &max_rel,
+                     "imu_j_p_i");
+    TrackMatrixClose(ev.j_v_i, ParseMatrix<15, 3>(e.At("j_v_i")), atol, rtol, &max_abs, &max_rel,
+                     "imu_j_v_i");
+    TrackMatrixClose(ev.j_bg_i, ParseMatrix<15, 3>(e.At("j_bg_i")), atol, rtol, &max_abs, &max_rel,
+                     "imu_j_bg_i");
+    TrackMatrixClose(ev.j_ba_i, ParseMatrix<15, 3>(e.At("j_ba_i")), atol, rtol, &max_abs, &max_rel,
+                     "imu_j_ba_i");
+    TrackMatrixClose(ev.j_phi_j, ParseMatrix<15, 3>(e.At("j_phi_j")), atol, rtol, &max_abs,
+                     &max_rel, "imu_j_phi_j");
+    TrackMatrixClose(ev.j_p_j, ParseMatrix<15, 3>(e.At("j_p_j")), atol, rtol, &max_abs, &max_rel,
+                     "imu_j_p_j");
+    TrackMatrixClose(ev.j_v_j, ParseMatrix<15, 3>(e.At("j_v_j")), atol, rtol, &max_abs, &max_rel,
+                     "imu_j_v_j");
+    TrackMatrixClose(ev.j_bg_j, ParseMatrix<15, 3>(e.At("j_bg_j")), atol, rtol, &max_abs, &max_rel,
+                     "imu_j_bg_j");
+    TrackMatrixClose(ev.j_ba_j, ParseMatrix<15, 3>(e.At("j_ba_j")), atol, rtol, &max_abs, &max_rel,
+                     "imu_j_ba_j");
+  }
+
+  // IMU rechain.
+  {
+    const auto& rc = sec.At("imu_rechain");
+    dista::vio::ImuPreintegrationResult out;
+    ASSERT_TRUE(dista::swf::RechainImuPreintegration(ParsePreintResult(rc.At("preint_ab")),
+                                                     ParsePreintResult(rc.At("preint_bc")),
+                                                     dista::vio::ImuNoiseConfig{}, &out));
+    const auto exp = ParsePreintResult(rc.At("expected_ac"));
+    EXPECT_EQ(out.imu_valid, exp.imu_valid);
+    EXPECT_EQ(out.num_steps, exp.num_steps);
+    TrackScalarClose(out.dt_ij_s, exp.dt_ij_s, atol, rtol, &max_abs, &max_rel, "rechain_dt");
+    TrackMatrixClose(out.delta_r, exp.delta_r, atol, rtol, &max_abs, &max_rel, "rechain_dr");
+    TrackMatrixClose(out.delta_v_m_s, exp.delta_v_m_s, atol, rtol, &max_abs, &max_rel,
+                     "rechain_dv");
+    TrackMatrixClose(out.delta_p_m, exp.delta_p_m, atol, rtol, &max_abs, &max_rel, "rechain_dp");
+    TrackMatrixClose(out.covariance_15x15, exp.covariance_15x15, atol, rtol, &max_abs, &max_rel,
+                     "rechain_cov15");
+    TrackMatrixClose(out.j_r_bg, exp.j_r_bg, atol, rtol, &max_abs, &max_rel, "rechain_jr_bg");
+    TrackMatrixClose(out.j_v_bg, exp.j_v_bg, atol, rtol, &max_abs, &max_rel, "rechain_jv_bg");
+    TrackMatrixClose(out.j_v_ba, exp.j_v_ba, atol, rtol, &max_abs, &max_rel, "rechain_jv_ba");
+    TrackMatrixClose(out.j_p_bg, exp.j_p_bg, atol, rtol, &max_abs, &max_rel, "rechain_jp_bg");
+    TrackMatrixClose(out.j_p_ba, exp.j_p_ba, atol, rtol, &max_abs, &max_rel, "rechain_jp_ba");
+  }
+  std::cout << "[GOLDEN modC_factors] max_abs=" << max_abs << " max_rel=" << max_rel << "\n";
+}
+
+TEST(ModuleCGolden, SwfLmAndSchurFej) {
+  const std::string raw = LoadFile(DISTA_MODULE_C_GOLDEN_PATH);
+  const JsonValue root = JsonParser(raw).Parse();
+  const double atol = root.At("atol").AsDouble();
+  const double rtol = root.At("rtol").AsDouble();
+  const JsonValue& sec = root.At("swf_lm_and_schur_fej");
+  double max_abs = 0.0;
+  double max_rel = 0.0;
+
+  // 1. Gating + tie-break.
+  {
+    const auto& gc = sec.At("gating_case");
+    dista::swf::SwfConfig cfg;
+    cfg.has_ambient_temp_sensor = true;
+    cfg.r_bc = Eigen::Matrix3d::Identity();
+    const auto s = ParsePoseState(gc.At("state_k"));
+    const auto pl = ParsePlaneState(gc.At("plane"));
+    Eigen::Matrix<double, 19, 19> p_sub =
+        ParseVector<19>(gc.At("p_sub_19_diag")).asDiagonal().toDenseMatrix();
+
+    dista::swf::AcousticPacket pkt;
+    pkt.is_unclipped = true;
+    pkt.has_temperature = true;
+    pkt.temperature_c = 25.0;
+    const auto& cands = gc.At("candidates").AsArray();
+    pkt.num_candidates = cands.size();
+    for (std::size_t i = 0U; i < cands.size(); ++i) {
+      pkt.candidates[i] = {cands[i].At("tau_echo_s").AsDouble(), cands[i].At("psr").AsDouble(),
+                           cands[i].At("radial_vel_mps").AsDouble()};
+    }
+    dista::swf::GatingResult gr;
+    ASSERT_TRUE(dista::swf::GateAcousticCandidates(
+        s, pl, 0.0, p_sub, pkt, 0.0, Eigen::Vector3d::Zero(), true,
+        gc.At("prev_accepted_tau_s").AsDouble(), gc.At("prev_accepted_dt_s").AsDouble(), cfg, &gr));
+    const auto& exp = gc.At("expected");
+    EXPECT_EQ(gr.accepted, exp.At("accepted").AsBool());
+    EXPECT_EQ(gr.candidate_idx, exp.At("candidate_idx").AsInt());
+    EXPECT_EQ(GatingRejectReasonToStr(gr.reject_reason), exp.At("reject_reason").AsString());
+    TrackScalarClose(gr.mahalanobis_sq, exp.At("mahalanobis_sq").AsDouble(), atol, rtol, &max_abs,
+                     &max_rel, "gate_maha");
+    TrackScalarClose(gr.nll, exp.At("nll").AsDouble(), atol, rtol, &max_abs, &max_rel, "gate_nll");
+
+    const auto& tb = gc.At("tie_break");
+    const auto& tb_cands = tb.At("candidates").AsArray();
+    pkt.num_candidates = tb_cands.size();
+    for (std::size_t i = 0U; i < tb_cands.size(); ++i) {
+      pkt.candidates[i] = {tb_cands[i].At("tau_echo_s").AsDouble(),
+                           tb_cands[i].At("psr").AsDouble(),
+                           tb_cands[i].At("radial_vel_mps").AsDouble()};
+    }
+    ASSERT_TRUE(dista::swf::GateAcousticCandidates(
+        s, pl, 0.0, p_sub, pkt, 0.0, Eigen::Vector3d::Zero(), true,
+        gc.At("prev_accepted_tau_s").AsDouble(), gc.At("prev_accepted_dt_s").AsDouble(), cfg, &gr));
+    const auto& tb_exp = tb.At("expected");
+    EXPECT_EQ(gr.accepted, tb_exp.At("accepted").AsBool());
+    EXPECT_EQ(gr.candidate_idx, tb_exp.At("candidate_idx").AsInt());
+    TrackScalarClose(gr.mahalanobis_sq, tb_exp.At("mahalanobis_sq").AsDouble(), atol, rtol,
+                     &max_abs, &max_rel, "tie_maha");
+    TrackScalarClose(gr.nll, tb_exp.At("nll").AsDouble(), atol, rtol, &max_abs, &max_rel,
+                     "tie_nll");
+  }
+
+  // 2. Schur FEJ unanchored.
+  {
+    const auto& sf = sec.At("schur_fej_unanchored");
+    dista::swf::SchurFejOutput out;
+    ASSERT_TRUE(dista::swf::MarginalizeSchurFej(
+        ParseDynamicMatrix(sf.At("lambda_full")), ParseDynamicVector(sf.At("g_full")),
+        sf.At("m_dim").AsInt(), sf.At("svd_eps").AsDouble(), &out));
+    EXPECT_EQ(out.num_zeroed, sf.At("expected_num_zeroed").AsInt());
+    const double schur_atol = std::max(atol, 1e-6);
+    const Eigen::MatrixXd exp_lp = ParseDynamicMatrix(sf.At("expected_lambda_p_trunc"));
+    const Eigen::VectorXd exp_gp = ParseDynamicVector(sf.At("expected_g_p_trunc"));
+    TrackMatrixClose(out.lambda_p_trunc, exp_lp, schur_atol, rtol, &max_abs, &max_rel,
+                     "schur_lambda_p");
+    TrackMatrixClose(out.g_p_trunc, exp_gp, schur_atol, rtol, &max_abs, &max_rel, "schur_g_p");
+    TrackMatrixClose(out.eigenvalues, ParseDynamicVector(sf.At("expected_eigenvalues")), schur_atol,
+                     rtol, &max_abs, &max_rel, "schur_eig");
+    EXPECT_LT((out.lambda_p_trunc - exp_lp).norm() / exp_lp.norm(), 1e-12);
+    EXPECT_LT((out.g_p_trunc - exp_gp).norm() / std::max(1.0, exp_gp.norm()), 1e-11);
+    const Eigen::MatrixXd n_r = ParseDynamicMatrix(sf.At("gauge_nullspace_r"));
+    const double rel_leak = (out.lambda_p_trunc * n_r).norm() / out.lambda_p_trunc.norm();
+    EXPECT_LT(rel_leak, 1e-12);
+  }
+
+  // 3. SWF solve cycle.
+  {
+    const auto& sc = sec.At("swf_solve_cycle");
+    dista::swf::SwfConfig cfg;
+    cfg.has_ambient_temp_sensor = true;
+    cfg.window_size = sc.At("window_size").AsInt();
+    cfg.lm_max_iters = sc.At("lm_max_iters").AsInt();
+    cfg.r_bc = ParseMatrix<3, 3>(sc.At("r_bc"));
+    cfg.p_bc_m = ParseVector<3>(sc.At("p_bc_m"));
+
+    dista::swf::SwfBackend swf;
+    ASSERT_TRUE(swf.Init(cfg));
+    dista::swf::SwfEstimate est;
+    ASSERT_TRUE(swf.InitializeStatic(
+        ParsePoseState(sc.At("init_state")), ParsePlaneState(sc.At("init_plane")),
+        sc.At("init_t_ns").AsInt64(), 0, 0.0, false, cfg.init_normal_prior_sigma_rad, 0.05, &est));
+    CheckSwfEstimate(est, sc.At("expected_init"), atol, rtol, &max_abs, &max_rel, "swf_init");
+    for (const auto& kf_j : sc.At("keyframes").AsArray()) {
+      ASSERT_TRUE(swf.ProcessKeyframe(ParseSwfKeyframe(kf_j), &est));
+    }
+    CheckSwfEstimate(est, sc.At("expected_final"), atol, rtol, &max_abs, &max_rel, "swf_final");
+  }
+  std::cout << "[GOLDEN modC_swf_schur] max_abs=" << max_abs << " max_rel=" << max_rel << "\n";
+}
+
+TEST(ModuleCGolden, SwfPartialReset) {
+  const std::string raw = LoadFile(DISTA_MODULE_C_GOLDEN_PATH);
+  const JsonValue root = JsonParser(raw).Parse();
+  const double atol = root.At("atol").AsDouble();
+  const double rtol = root.At("rtol").AsDouble();
+  const auto& sc = root.At("swf_lm_and_schur_fej").At("swf_solve_cycle");
+  const auto& pr = root.At("swf_partial_reset");
+  double max_abs = 0.0;
+  double max_rel = 0.0;
+
+  dista::swf::SwfConfig cfg;
+  cfg.has_ambient_temp_sensor = true;
+  cfg.window_size = sc.At("window_size").AsInt();
+  cfg.lm_max_iters = sc.At("lm_max_iters").AsInt();
+  cfg.r_bc = ParseMatrix<3, 3>(sc.At("r_bc"));
+  cfg.p_bc_m = ParseVector<3>(sc.At("p_bc_m"));
+
+  dista::swf::SwfBackend swf;
+  ASSERT_TRUE(swf.Init(cfg));
+  dista::swf::SwfEstimate est;
+  ASSERT_TRUE(swf.InitializeStatic(
+      ParsePoseState(sc.At("init_state")), ParsePlaneState(sc.At("init_plane")),
+      sc.At("init_t_ns").AsInt64(), 0, 0.0, false, cfg.init_normal_prior_sigma_rad, 0.05, &est));
+  for (const auto& kf_j : sc.At("keyframes").AsArray()) {
+    ASSERT_TRUE(swf.ProcessKeyframe(ParseSwfKeyframe(kf_j), &est));
+  }
+  CheckSwfEstimate(est, pr.At("pre_reset"), atol, rtol, &max_abs, &max_rel, "pre_reset");
+
+  dista::swf::AcousticPacket pkt;
+  pkt.timestamp_boottime_ns = pr.At("expected_post_reset").At("timestamp_boottime_ns").AsInt64();
+  pkt.is_unclipped = true;
+  pkt.has_temperature = true;
+  pkt.temperature_c = 25.0;
+  pkt.num_candidates = 1U;
+  pkt.candidates[0] = {pr.At("reset_sonar_tau_echo_s").AsDouble(),
+                       pr.At("reset_sonar_psr").AsDouble(), 0.0};
+  dista::swf::KeyframeInput kf_reset;
+  kf_reset.frame_id = 3;
+  kf_reset.timestamp_boottime_ns = pkt.timestamp_boottime_ns;
+  kf_reset.is_keyframe = true;
+  kf_reset.has_imu_preint = false;
+  kf_reset.has_ref_frame_id = true;
+  kf_reset.ref_frame_id = 2;
+  kf_reset.num_visual_obs = 0U;
+  kf_reset.gyro_at_kf_rad_s = Eigen::Vector3d::Zero();
+  kf_reset.inlier_ratio_model = 0.1;
+  kf_reset.plane_switch_detected_frontend = true;
+  kf_reset.has_acoustic_packet = true;
+  kf_reset.acoustic_packet = pkt;
+  ASSERT_TRUE(swf.ProcessKeyframe(kf_reset, &est));
+  CheckSwfEstimate(est, pr.At("expected_post_reset"), atol, rtol, &max_abs, &max_rel, "post_reset");
+  std::cout << "[GOLDEN modC_partial_reset] max_abs=" << max_abs << " max_rel=" << max_rel << "\n";
+}
+
+TEST(ModuleCGolden, AdaptiveEskf) {
+  const std::string raw = LoadFile(DISTA_MODULE_C_GOLDEN_PATH);
+  const JsonValue root = JsonParser(raw).Parse();
+  const double atol = root.At("atol").AsDouble();
+  const double rtol = root.At("rtol").AsDouble();
+  const auto& sec = root.At("adaptive_eskf");
+  const auto& snaps = sec.At("snapshots");
+  double max_abs = 0.0;
+  double max_rel = 0.0;
+
+  dista::swf::EskfConfig cfg;
+  cfg.swf.has_ambient_temp_sensor = true;
+  cfg.swf.r_bc = ParseMatrix<3, 3>(sec.At("r_bc"));
+  cfg.swf.p_bc_m = ParseVector<3>(sec.At("p_bc_m"));
+
+  dista::swf::AdaptiveEskf eskf;
+  ASSERT_TRUE(eskf.Init(cfg));
+  dista::swf::EskfEstimate est;
+  ASSERT_TRUE(eskf.Initialize(ParsePoseState(sec.At("init_state")),
+                              ParsePlaneState(sec.At("init_plane")), sec.At("init_t_ns").AsInt64(),
+                              sec.At("init_dt_clock_s").AsDouble(), nullptr, &est));
+  CheckEskfEstimate(est, snaps.At("after_init"), atol, rtol, &max_abs, &max_rel, "eskf_init");
+
+  for (const auto& step : sec.At("imu_steps").AsArray()) {
+    ASSERT_TRUE(eskf.PredictFromImuSample(ParseVector<3>(step.At("gyro_rad_s")),
+                                          ParseVector<3>(step.At("acc_m_s2")),
+                                          step.At("dt_s").AsDouble()));
+  }
+  ASSERT_TRUE(eskf.PredictFromPreintegration(ParsePreintResult(sec.At("preint_segment"))));
+  ASSERT_TRUE(eskf.ClonePose());
+  ASSERT_TRUE(eskf.CurrentEstimate(&est));
+  CheckEskfEstimate(est, snaps.At("after_clone_pose"), atol, rtol, &max_abs, &max_rel,
+                    "eskf_clone");
+
+  const auto& cp = sec.At("clone_predict_step");
+  ASSERT_TRUE(eskf.PredictFromImuSample(ParseVector<3>(cp.At("gyro_rad_s")),
+                                        ParseVector<3>(cp.At("acc_m_s2")),
+                                        cp.At("dt_s").AsDouble()));
+  ASSERT_TRUE(eskf.CurrentEstimate(&est));
+  CheckEskfEstimate(est, snaps.At("before_visual_update"), atol, rtol, &max_abs, &max_rel,
+                    "eskf_before_vis");
+
+  const auto& vis_arr = sec.At("visual_observations").AsArray();
+  std::vector<dista::swf::VisualObservation> vis_obs(vis_arr.size());
+  for (std::size_t i = 0U; i < vis_arr.size(); ++i) {
+    vis_obs[i].track_id = vis_arr[i].At("track_id").AsInt64();
+    vis_obs[i].u_bar_i = ParseVector<2>(vis_arr[i].At("u_bar_i"));
+    vis_obs[i].u_bar_j = ParseVector<2>(vis_arr[i].At("u_bar_j"));
+    vis_obs[i].lambda_min = vis_arr[i].At("lambda_min").AsDouble();
+    vis_obs[i].fx_px = vis_arr[i].At("fx_px").AsDouble();
+    vis_obs[i].fy_px = vis_arr[i].At("fy_px").AsDouble();
+  }
+  const int vis_inliers = eskf.UpdateVisual(vis_obs.data(), vis_obs.size());
+  EXPECT_EQ(vis_inliers, sec.At("expected_visual_inliers").AsInt());
+  ASSERT_TRUE(eskf.CurrentEstimate(&est));
+  CheckEskfEstimate(est, snaps.At("after_visual_update"), atol, rtol, &max_abs, &max_rel,
+                    "eskf_after_vis");
+
+  eskf.MarginalizeClone();
+  const auto& ap = sec.At("acoustic_packet");
+  dista::swf::AcousticPacket pkt;
+  pkt.timestamp_boottime_ns = ap.At("timestamp_boottime_ns").AsInt64();
+  pkt.is_unclipped = ap.At("is_unclipped").AsBool();
+  pkt.has_temperature = true;
+  pkt.temperature_c = ap.At("temperature_c").AsDouble();
+  const auto& cands = ap.At("candidates").AsArray();
+  pkt.num_candidates = cands.size();
+  for (std::size_t i = 0U; i < cands.size(); ++i) {
+    pkt.candidates[i] = {cands[i].At("tau_echo_s").AsDouble(), cands[i].At("psr").AsDouble(),
+                         cands[i].At("radial_vel_mps").AsDouble()};
+  }
+  const bool ac_ok = eskf.UpdateAcoustic(pkt, ap.At("dt_ak_s").AsDouble(),
+                                         ParseVector<3>(ap.At("gyro_meas_rad_s")));
+  EXPECT_EQ(ac_ok, sec.At("expected_acoustic_accepted").AsBool());
+  ASSERT_TRUE(eskf.CurrentEstimate(&est));
+  CheckEskfEstimate(est, snaps.At("after_acoustic_update"), atol, rtol, &max_abs, &max_rel,
+                    "eskf_after_ac");
+  std::cout << "[GOLDEN modC_eskf] max_abs=" << max_abs << " max_rel=" << max_rel << "\n";
 }
 
 }  // namespace

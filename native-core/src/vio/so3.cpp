@@ -178,6 +178,191 @@ bool ExpS2(const Eigen::Vector3d& normal, const Eigen::Vector3d& omega, Eigen::V
   return out->allFinite();
 }
 
+bool LogS2(const Eigen::Vector3d& n_bar, const Eigen::Vector3d& n_hat, Eigen::Vector3d* out) {
+  if (out == nullptr || !n_bar.allFinite() || !n_hat.allFinite()) {
+    return false;
+  }
+  const double a_norm = n_bar.norm();
+  const double b_norm = n_hat.norm();
+  if (a_norm <= 1e-12 || b_norm <= 1e-12) {
+    return false;
+  }
+  const Eigen::Vector3d n1 = n_bar / a_norm;
+  const Eigen::Vector3d n2 = n_hat / b_norm;
+  const double c = std::clamp(n1.dot(n2), -1.0, 1.0);
+  const Eigen::Vector3d w = n2 - c * n1;
+  const double w_norm = w.norm();
+  const double theta = std::atan2(w_norm, c);
+  if (theta < kSmallAngleRad) {
+    *out = w;
+    return out->allFinite();
+  }
+  if (w_norm < 1e-12) {
+    Eigen::Matrix<double, 3, 2> basis;
+    if (!S2TangentBasis(n1, &basis)) {
+      return false;
+    }
+    *out = kPi * basis.col(0);
+    return out->allFinite();
+  }
+  *out = (theta / w_norm) * w;
+  return out->allFinite();
+}
+
+bool ParallelTransportRotation(const Eigen::Vector3d& n_old, const Eigen::Vector3d& n_new,
+                               Eigen::Matrix3d* out) {
+  if (out == nullptr || !n_old.allFinite() || !n_new.allFinite()) {
+    return false;
+  }
+  const double a_norm = n_old.norm();
+  const double b_norm = n_new.norm();
+  if (a_norm <= 1e-12 || b_norm <= 1e-12) {
+    return false;
+  }
+  const Eigen::Vector3d n1 = n_old / a_norm;
+  const Eigen::Vector3d n2 = n_new / b_norm;
+  const double c = std::clamp(n1.dot(n2), -1.0, 1.0);
+  if (1.0 + c > 1e-12) {
+    const Eigen::Vector3d v = n1.cross(n2);
+    const Eigen::Matrix3d vx = Skew(v);
+    *out = Eigen::Matrix3d::Identity() + vx + (vx * vx) / (1.0 + c);
+    return out->allFinite();
+  }
+  Eigen::Matrix<double, 3, 2> basis;
+  if (!S2TangentBasis(n1, &basis)) {
+    return false;
+  }
+  const Eigen::Vector3d u = basis.col(0);
+  *out = -Eigen::Matrix3d::Identity() + 2.0 * (u * u.transpose());
+  return out->allFinite();
+}
+
+bool ParallelTransportBasis(const Eigen::Vector3d& n_old, const Eigen::Vector3d& n_new,
+                            const Eigen::Matrix<double, 3, 2>& b_old,
+                            Eigen::Matrix<double, 3, 2>* out) {
+  if (out == nullptr || !n_old.allFinite() || !n_new.allFinite() || !b_old.allFinite()) {
+    return false;
+  }
+  const double a_norm = n_old.norm();
+  const double b_norm = n_new.norm();
+  if (a_norm <= 1e-12 || b_norm <= 1e-12) {
+    return false;
+  }
+  const Eigen::Vector3d n2 = n_new / b_norm;
+  Eigen::Matrix3d r_pt;
+  if (!ParallelTransportRotation(n_old / a_norm, n2, &r_pt)) {
+    return false;
+  }
+  const Eigen::Matrix<double, 3, 2> b_rot = r_pt * b_old;
+  Eigen::Vector3d b1 = b_rot.col(0) - b_rot.col(0).dot(n2) * n2;
+  const double b1_norm = b1.norm();
+  if (b1_norm <= 1e-12) {
+    return false;
+  }
+  b1 /= b1_norm;
+  Eigen::Vector3d b2 = n2.cross(b1);
+  const double b2_norm = b2.norm();
+  if (b2_norm <= 1e-12) {
+    return false;
+  }
+  b2 /= b2_norm;
+  out->col(0) = b1;
+  out->col(1) = b2;
+  return out->allFinite();
+}
+
+bool PlaneBoxplus(const Eigen::Vector3d& normal_w, const Eigen::Matrix<double, 3, 2>& b_n,
+                  double d_m, const Eigen::Vector2d& dxi_pi, double dd, Eigen::Vector3d* out_normal,
+                  Eigen::Matrix<double, 3, 2>* out_b, double* out_d) {
+  if (out_normal == nullptr || out_b == nullptr || out_d == nullptr) {
+    return false;
+  }
+  if (!normal_w.allFinite() || !b_n.allFinite() || !dxi_pi.allFinite() || !std::isfinite(d_m) ||
+      !std::isfinite(dd)) {
+    return false;
+  }
+  Eigen::Vector3d n_new;
+  if (!ExpS2(normal_w, b_n * dxi_pi, &n_new)) {
+    return false;
+  }
+  Eigen::Matrix<double, 3, 2> b_new;
+  if (!ParallelTransportBasis(normal_w, n_new, b_n, &b_new)) {
+    return false;
+  }
+  const double d_new = d_m + dd;
+  if (!std::isfinite(d_new)) {
+    return false;
+  }
+  *out_normal = n_new;
+  *out_b = b_new;
+  *out_d = d_new;
+  return true;
+}
+
+bool PlaneBoxminus(const Eigen::Vector3d& n_bar, const Eigen::Matrix<double, 3, 2>& b_bar,
+                   double d_bar, const Eigen::Vector3d& n_hat, double d_hat,
+                   Eigen::Vector2d* out_dxi_pi, double* out_dd) {
+  if (out_dxi_pi == nullptr || out_dd == nullptr) {
+    return false;
+  }
+  if (!n_bar.allFinite() || !b_bar.allFinite() || !n_hat.allFinite() || !std::isfinite(d_bar) ||
+      !std::isfinite(d_hat)) {
+    return false;
+  }
+  Eigen::Vector3d log_vec;
+  if (!LogS2(n_bar, n_hat, &log_vec)) {
+    return false;
+  }
+  const Eigen::Vector2d dxi_pi = b_bar.transpose() * log_vec;
+  const double dd = d_hat - d_bar;
+  if (!dxi_pi.allFinite() || !std::isfinite(dd)) {
+    return false;
+  }
+  *out_dxi_pi = dxi_pi;
+  *out_dd = dd;
+  return true;
+}
+
+bool WallDistanceAndJacobian(const Eigen::Matrix3d& r_wb, const Eigen::Vector3d& p_w,
+                             const Eigen::Vector3d& p_bc, const Eigen::Vector3d& normal_w,
+                             const Eigen::Matrix<double, 3, 2>& b_n, double d_m, double* out_d_perp,
+                             Eigen::Matrix<double, 1, 9>* out_j) {
+  if (out_d_perp == nullptr || out_j == nullptr) {
+    return false;
+  }
+  if (!r_wb.allFinite() || !p_w.allFinite() || !p_bc.allFinite() || !normal_w.allFinite() ||
+      !b_n.allFinite() || !std::isfinite(d_m)) {
+    return false;
+  }
+  const Eigen::Vector3d p_c = p_w + r_wb * p_bc;
+  const double d_perp = d_m - normal_w.dot(p_c);
+  if (!std::isfinite(d_perp)) {
+    return false;
+  }
+  out_j->block<1, 3>(0, 0) = normal_w.transpose() * (r_wb * Skew(p_bc));
+  out_j->block<1, 3>(0, 3) = -normal_w.transpose();
+  out_j->block<1, 2>(0, 6) = -(p_c.transpose() * b_n);
+  (*out_j)(0, 8) = 1.0;
+  if (!out_j->allFinite()) {
+    return false;
+  }
+  *out_d_perp = d_perp;
+  return true;
+}
+
+bool GaugeInvariantDistanceSigma(const Eigen::Matrix<double, 1, 9>& j_d_perp,
+                                 const Eigen::Matrix<double, 9, 9>& p_sub_9x9, double* out_sigma) {
+  if (out_sigma == nullptr || !j_d_perp.allFinite() || !p_sub_9x9.allFinite()) {
+    return false;
+  }
+  const double var = (j_d_perp * p_sub_9x9 * j_d_perp.transpose())(0, 0);
+  if (!std::isfinite(var)) {
+    return false;
+  }
+  *out_sigma = std::sqrt(std::max(var, 0.0));
+  return true;
+}
+
 Eigen::Matrix3d RotX(double angle_rad) {
   const double c = std::cos(angle_rad);
   const double s = std::sin(angle_rad);

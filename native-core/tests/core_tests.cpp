@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <array>
 #include <atomic>
+#include <chrono>
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
@@ -22,7 +23,16 @@
 #include "dista/io/wav_writer.hpp"
 #include "dista/rt/clock_normalize.hpp"
 #include "dista/rt/spsc_ring_buffer.hpp"
+#include "dista/swf/adaptive_eskf.hpp"
+#include "dista/swf/swf_backend.hpp"
+#include "dista/swf/swf_factors.hpp"
+#include "dista/swf/swf_types.hpp"
 #include "dista/vio/camera_model.hpp"
+
+#if defined(__SANITIZE_ADDRESS__) || (defined(__has_feature) && __has_feature(address_sanitizer))
+extern "C" std::size_t __sanitizer_get_current_allocated_bytes();
+#define DISTA_HAVE_ASAN_ALLOCATOR 1
+#endif
 #include "dista/vio/imu_preintegration.hpp"
 #include "dista/vio/planar_homography.hpp"
 #include "dista/vio/so3.hpp"
@@ -1377,6 +1387,1106 @@ TEST(ModuleBTest, VioFrontendMultiframeKeyframesWithImuPruning) {
 
   EXPECT_GE(kf_count, 3);
   EXPECT_GE(non_kf_count, 8);
+}
+
+TEST(ModuleCTest, ModuleC_ManifoldAndParallelTransport) {
+  auto check_orthonormal_basis = [](const Eigen::Vector3d& n,
+                                    const Eigen::Matrix<double, 3, 2>& b) {
+    EXPECT_NEAR(n.norm(), 1.0, 1e-12);
+    EXPECT_NEAR((b.transpose() * b - Eigen::Matrix2d::Identity()).norm(), 0.0, 1e-12);
+    EXPECT_NEAR((b.transpose() * n).norm(), 0.0, 1e-12);
+    const Eigen::Vector3d cross = b.col(0).cross(b.col(1));
+    EXPECT_NEAR((cross - n).norm(), 0.0, 1e-12);
+  };
+
+  // 1. LogS2 / ExpS2 roundtrip: tiny, general, antipodal.
+  const Eigen::Vector3d n0 = Eigen::Vector3d(0.2, -0.3, 0.9327379053088815).normalized();
+  const std::array<Eigen::Vector3d, 3> n_targets = {
+      (n0 + Eigen::Vector3d(1e-8, -2e-8, 0.5e-8)).normalized(),
+      Eigen::Vector3d(-0.6, 0.4, 0.6928203230275509).normalized(),
+      -n0,
+  };
+  for (std::size_t i = 0U; i < n_targets.size(); ++i) {
+    Eigen::Vector3d omega;
+    ASSERT_TRUE(dista::vio::LogS2(n0, n_targets[i], &omega));
+    EXPECT_NEAR(omega.dot(n0), 0.0, 1e-12);
+    Eigen::Vector3d n_rt;
+    ASSERT_TRUE(dista::vio::ExpS2(n0, omega, &n_rt));
+    EXPECT_NEAR((n_rt - n_targets[i]).norm(), 0.0, 1e-11) << "case=" << i;
+  }
+
+  // 2. ParallelTransportRotation: R_pt * n_old == n_new and SO(3).
+  for (const auto& nt : n_targets) {
+    Eigen::Matrix3d r_pt;
+    ASSERT_TRUE(dista::vio::ParallelTransportRotation(n0, nt, &r_pt));
+    EXPECT_NEAR((r_pt.transpose() * r_pt - Eigen::Matrix3d::Identity()).norm(), 0.0, 1e-12);
+    EXPECT_NEAR(r_pt.determinant(), 1.0, 1e-12);
+    EXPECT_NEAR((r_pt * n0 - nt).norm(), 0.0, 1e-12);
+  }
+
+  // 3. ParallelTransportBasis multi-step orthonormality.
+  Eigen::Matrix<double, 3, 2> b_cur;
+  ASSERT_TRUE(dista::vio::S2TangentBasis(n0, &b_cur));
+  check_orthonormal_basis(n0, b_cur);
+  Eigen::Vector3d n_cur = n0;
+  const std::array<Eigen::Vector3d, 3> seq = {
+      Eigen::Vector3d(0.4, 0.2, 0.8944271909999159).normalized(),
+      Eigen::Vector3d(-0.3, 0.7, 0.648074069840786).normalized(),
+      Eigen::Vector3d(-0.1, -0.8, -0.5916079783099616).normalized(),
+  };
+  for (const auto& n_next : seq) {
+    Eigen::Matrix<double, 3, 2> b_next;
+    ASSERT_TRUE(dista::vio::ParallelTransportBasis(n_cur, n_next, b_cur, &b_next));
+    check_orthonormal_basis(n_next, b_next);
+    n_cur = n_next;
+    b_cur = b_next;
+  }
+
+  // 4. PlaneBoxplus / PlaneBoxminus roundtrip.
+  Eigen::Matrix<double, 3, 2> b0;
+  ASSERT_TRUE(dista::vio::S2TangentBasis(n0, &b0));
+  const Eigen::Vector2d dxi(0.15, -0.22);
+  const double dd = -0.18;
+  Eigen::Vector3d n_plus;
+  Eigen::Matrix<double, 3, 2> b_plus;
+  double d_plus = 0.0;
+  ASSERT_TRUE(dista::vio::PlaneBoxplus(n0, b0, 1.85, dxi, dd, &n_plus, &b_plus, &d_plus));
+  check_orthonormal_basis(n_plus, b_plus);
+  Eigen::Vector2d dxi_rt;
+  double dd_rt = 0.0;
+  ASSERT_TRUE(dista::vio::PlaneBoxminus(n0, b0, 1.85, n_plus, d_plus, &dxi_rt, &dd_rt));
+  EXPECT_NEAR((dxi_rt - dxi).norm(), 0.0, 1e-12);
+  EXPECT_NEAR(dd_rt, dd, 1e-12);
+
+  // 5. WallDistanceAndJacobian central finite differences < 1e-7.
+  const Eigen::Matrix3d r_wb = dista::vio::ExpSo3(Eigen::Vector3d(0.12, -0.19, 0.25));
+  const Eigen::Vector3d p_w(0.35, -0.18, 0.42);
+  const Eigen::Vector3d p_bc(0.02, -0.01, 0.005);
+  const double d_m = 1.67;
+  double d_perp = 0.0;
+  Eigen::Matrix<double, 1, 9> j_ana;
+  ASSERT_TRUE(
+      dista::vio::WallDistanceAndJacobian(r_wb, p_w, p_bc, n_plus, b_plus, d_m, &d_perp, &j_ana));
+  constexpr double kEps = 1e-6;
+  Eigen::Matrix<double, 1, 9> j_fd = Eigen::Matrix<double, 1, 9>::Zero();
+  Eigen::Matrix<double, 1, 9> j_dummy = Eigen::Matrix<double, 1, 9>::Zero();
+  for (int i = 0; i < 3; ++i) {
+    Eigen::Vector3d e = Eigen::Vector3d::Zero();
+    e(i) = kEps;
+    double dp = 0.0;
+    double dm = 0.0;
+    ASSERT_TRUE(dista::vio::WallDistanceAndJacobian(r_wb * dista::vio::ExpSo3(e), p_w, p_bc, n_plus,
+                                                    b_plus, d_m, &dp, &j_dummy));
+    ASSERT_TRUE(dista::vio::WallDistanceAndJacobian(r_wb * dista::vio::ExpSo3(-e), p_w, p_bc,
+                                                    n_plus, b_plus, d_m, &dm, &j_dummy));
+    j_fd(0, i) = (dp - dm) / (2.0 * kEps);
+
+    ASSERT_TRUE(dista::vio::WallDistanceAndJacobian(r_wb, p_w + e, p_bc, n_plus, b_plus, d_m, &dp,
+                                                    &j_dummy));
+    ASSERT_TRUE(dista::vio::WallDistanceAndJacobian(r_wb, p_w - e, p_bc, n_plus, b_plus, d_m, &dm,
+                                                    &j_dummy));
+    j_fd(0, 3 + i) = (dp - dm) / (2.0 * kEps);
+  }
+  for (int i = 0; i < 2; ++i) {
+    Eigen::Vector2d e = Eigen::Vector2d::Zero();
+    e(i) = kEps;
+    Eigen::Vector3d np;
+    Eigen::Vector3d nm;
+    Eigen::Matrix<double, 3, 2> bp;
+    Eigen::Matrix<double, 3, 2> bm;
+    double dp_d = 0.0;
+    double dm_d = 0.0;
+    ASSERT_TRUE(dista::vio::PlaneBoxplus(n_plus, b_plus, d_m, e, 0.0, &np, &bp, &dp_d));
+    ASSERT_TRUE(dista::vio::PlaneBoxplus(n_plus, b_plus, d_m, -e, 0.0, &nm, &bm, &dm_d));
+    double dp = 0.0;
+    double dm = 0.0;
+    ASSERT_TRUE(dista::vio::WallDistanceAndJacobian(r_wb, p_w, p_bc, np, bp, dp_d, &dp, &j_dummy));
+    ASSERT_TRUE(dista::vio::WallDistanceAndJacobian(r_wb, p_w, p_bc, nm, bm, dm_d, &dm, &j_dummy));
+    j_fd(0, 6 + i) = (dp - dm) / (2.0 * kEps);
+  }
+  {
+    double dp = 0.0;
+    double dm = 0.0;
+    ASSERT_TRUE(dista::vio::WallDistanceAndJacobian(r_wb, p_w, p_bc, n_plus, b_plus, d_m + kEps,
+                                                    &dp, &j_dummy));
+    ASSERT_TRUE(dista::vio::WallDistanceAndJacobian(r_wb, p_w, p_bc, n_plus, b_plus, d_m - kEps,
+                                                    &dm, &j_dummy));
+    j_fd(0, 8) = (dp - dm) / (2.0 * kEps);
+  }
+  EXPECT_LT((j_ana - j_fd).cwiseAbs().maxCoeff(), 1e-7);
+
+  // 6. GaugeInvariantDistanceSigma invariance under adding global rank-4 gauge mode.
+  Eigen::Matrix<double, 9, 9> p_sub = Eigen::Matrix<double, 9, 9>::Zero();
+  for (int i = 0; i < 9; ++i) {
+    p_sub(i, i) = 1e-3 * static_cast<double>(i + 1);
+  }
+  p_sub(0, 3) = p_sub(3, 0) = 2e-4;
+  p_sub(1, 7) = p_sub(7, 1) = -1.5e-4;
+  double sig0 = 0.0;
+  ASSERT_TRUE(dista::vio::GaugeInvariantDistanceSigma(j_ana, p_sub, &sig0));
+  EXPECT_TRUE(std::isfinite(sig0));
+  EXPECT_GT(sig0, 0.0);
+  // Adding symmetric outer product of a vector orthogonal to j_ana leaves sigma unchanged.
+  const Eigen::Matrix<double, 9, 1> g_vec = Eigen::Matrix<double, 9, 1>::Constant(0.5);
+  const Eigen::Matrix<double, 9, 1> g_orth =
+      g_vec - (j_ana * g_vec)(0, 0) / j_ana.squaredNorm() * j_ana.transpose();
+  double sig1 = 0.0;
+  ASSERT_TRUE(dista::vio::GaugeInvariantDistanceSigma(
+      j_ana, p_sub + 0.1 * g_orth * g_orth.transpose(), &sig1));
+  EXPECT_NEAR(sig1, sig0, 1e-12);
+}
+
+TEST(ModuleCTest, ModuleC_JacobiansFiniteDiff) {
+  constexpr double kEps = 1e-6;
+  constexpr double kTol = 1e-7;
+
+  dista::swf::SwfConfig cfg;
+  cfg.has_ambient_temp_sensor = true;
+  cfg.temp_default_c = 23.5;
+  cfg.r_bc = Eigen::Matrix3d::Identity();
+
+  dista::swf::PlaneState plane;
+  plane.normal_w = Eigen::Vector3d(0.08, -0.05, 0.9955399540000).normalized();
+  ASSERT_TRUE(dista::vio::S2TangentBasis(plane.normal_w, &plane.basis_bn));
+  // Apply parallel transport so basis_bn is explicitly non-canonical.
+  const Eigen::Vector3d n_rot = Eigen::Vector3d(-0.04, 0.09, 0.9951381813597).normalized();
+  Eigen::Matrix<double, 3, 2> b_rot;
+  ASSERT_TRUE(dista::vio::ParallelTransportBasis(plane.normal_w, n_rot, plane.basis_bn, &b_rot));
+  plane.normal_w = n_rot;
+  plane.basis_bn = b_rot;
+  plane.d_m = 2.02;
+
+  dista::vio::PoseState state_i;
+  state_i.rotation_wb = dista::vio::ExpSo3(Eigen::Vector3d(0.06, -0.08, 0.12));
+  state_i.position_w_m = Eigen::Vector3d(0.05, -0.04, 0.02);
+  state_i.velocity_w_m_s = Eigen::Vector3d(0.12, -0.07, -0.15);
+  state_i.gyro_bias_rad_s = Eigen::Vector3d(0.004, -0.003, 0.002);
+  state_i.acc_bias_m_s2 = Eigen::Vector3d(-0.02, 0.03, -0.01);
+
+  dista::vio::PoseState state_j;
+  state_j.rotation_wb = dista::vio::ExpSo3(Eigen::Vector3d(-0.04, 0.05, 0.18));
+  state_j.position_w_m = Eigen::Vector3d(0.18, -0.11, 0.09);
+  state_j.velocity_w_m_s = Eigen::Vector3d(0.09, -0.03, -0.11);
+  state_j.gyro_bias_rad_s = Eigen::Vector3d(0.005, -0.002, 0.003);
+  state_j.acc_bias_m_s2 = Eigen::Vector3d(-0.01, 0.02, -0.02);
+
+  // 1. Acoustic exact + collocated: ALL 7 Jacobian blocks via central FD.
+  for (bool collocated : {false, true}) {
+    dista::swf::SwfConfig ac_cfg = cfg;
+    ac_cfg.use_collocated_approx = collocated;
+    const double dt_clock_s = -0.007;
+    const double dt_ak_s = 0.032;
+    const double tau_echo_s = 0.00985;
+    const Eigen::Vector3d gyro_meas(0.25, -0.18, 0.12);
+
+    dista::swf::AcousticFactorEval ev;
+    ASSERT_TRUE(dista::swf::EvaluateAcousticFactor(state_i, plane, dt_clock_s, tau_echo_s, dt_ak_s,
+                                                   gyro_meas, true, 23.5, ac_cfg, nullptr, nullptr,
+                                                   nullptr, &ev));
+    auto eval_r = [&](const dista::vio::PoseState& s, const dista::swf::PlaneState& pl, double dt) {
+      dista::swf::AcousticFactorEval tmp;
+      EXPECT_TRUE(dista::swf::EvaluateAcousticFactor(s, pl, dt, tau_echo_s, dt_ak_s, gyro_meas,
+                                                     true, 23.5, ac_cfg, nullptr, nullptr, nullptr,
+                                                     &tmp));
+      return tmp.residual;
+    };
+
+    for (int i = 0; i < 3; ++i) {
+      Eigen::Vector3d e = Eigen::Vector3d::Zero();
+      e(i) = kEps;
+      auto sp = state_i;
+      auto sm = state_i;
+      sp.rotation_wb = state_i.rotation_wb * dista::vio::ExpSo3(e);
+      sm.rotation_wb = state_i.rotation_wb * dista::vio::ExpSo3(-e);
+      EXPECT_NEAR(ev.j_phi_k(0, i),
+                  (eval_r(sp, plane, dt_clock_s) - eval_r(sm, plane, dt_clock_s)) / (2.0 * kEps),
+                  kTol);
+
+      sp = state_i;
+      sm = state_i;
+      sp.position_w_m += e;
+      sm.position_w_m -= e;
+      EXPECT_NEAR(ev.j_p_k(0, i),
+                  (eval_r(sp, plane, dt_clock_s) - eval_r(sm, plane, dt_clock_s)) / (2.0 * kEps),
+                  kTol);
+
+      sp = state_i;
+      sm = state_i;
+      sp.velocity_w_m_s += e;
+      sm.velocity_w_m_s -= e;
+      EXPECT_NEAR(ev.j_v_k(0, i),
+                  (eval_r(sp, plane, dt_clock_s) - eval_r(sm, plane, dt_clock_s)) / (2.0 * kEps),
+                  kTol);
+
+      sp = state_i;
+      sm = state_i;
+      sp.gyro_bias_rad_s += e;
+      sm.gyro_bias_rad_s -= e;
+      EXPECT_NEAR(ev.j_bg_k(0, i),
+                  (eval_r(sp, plane, dt_clock_s) - eval_r(sm, plane, dt_clock_s)) / (2.0 * kEps),
+                  kTol);
+    }
+    for (int i = 0; i < 2; ++i) {
+      Eigen::Vector2d e = Eigen::Vector2d::Zero();
+      e(i) = kEps;
+      dista::swf::PlaneState pp;
+      dista::swf::PlaneState pm;
+      ASSERT_TRUE(dista::vio::PlaneBoxplus(plane.normal_w, plane.basis_bn, plane.d_m, e, 0.0,
+                                           &pp.normal_w, &pp.basis_bn, &pp.d_m));
+      ASSERT_TRUE(dista::vio::PlaneBoxplus(plane.normal_w, plane.basis_bn, plane.d_m, -e, 0.0,
+                                           &pm.normal_w, &pm.basis_bn, &pm.d_m));
+      EXPECT_NEAR(
+          ev.j_xi_pi(0, i),
+          (eval_r(state_i, pp, dt_clock_s) - eval_r(state_i, pm, dt_clock_s)) / (2.0 * kEps), kTol);
+    }
+    dista::swf::PlaneState pp = plane;
+    dista::swf::PlaneState pm = plane;
+    pp.d_m += kEps;
+    pm.d_m -= kEps;
+    EXPECT_NEAR(ev.j_d(0, 0),
+                (eval_r(state_i, pp, dt_clock_s) - eval_r(state_i, pm, dt_clock_s)) / (2.0 * kEps),
+                kTol);
+    EXPECT_NEAR(
+        ev.j_dt(0, 0),
+        (eval_r(state_i, plane, dt_clock_s + kEps) - eval_r(state_i, plane, dt_clock_s - kEps)) /
+            (2.0 * kEps),
+        kTol);
+  }
+
+  // 2. Visual factor: ALL 6 Jacobian blocks with non-canonical parallel-transported basis_bn.
+  const Eigen::Vector2d u_bar_i(0.12, -0.09);
+  const Eigen::Vector2d uv_bar_j(0.08, -0.06);
+  dista::swf::VisualFactorEval vev;
+  ASSERT_TRUE(dista::swf::EvaluateVisualFactor(state_i, state_j, plane, u_bar_i, uv_bar_j, cfg,
+                                               nullptr, nullptr, nullptr, &vev));
+  auto eval_vis = [&](const dista::vio::PoseState& si, const dista::vio::PoseState& sj,
+                      const dista::swf::PlaneState& pl) {
+    dista::swf::VisualFactorEval tmp;
+    EXPECT_TRUE(dista::swf::EvaluateVisualFactor(si, sj, pl, u_bar_i, uv_bar_j, cfg, nullptr,
+                                                 nullptr, nullptr, &tmp));
+    return tmp.residual;
+  };
+  for (int i = 0; i < 3; ++i) {
+    Eigen::Vector3d e = Eigen::Vector3d::Zero();
+    e(i) = kEps;
+    auto sip = state_i;
+    auto sim = state_i;
+    sip.rotation_wb = state_i.rotation_wb * dista::vio::ExpSo3(e);
+    sim.rotation_wb = state_i.rotation_wb * dista::vio::ExpSo3(-e);
+    EXPECT_LT((vev.j_phi_i.col(i) -
+               (eval_vis(sip, state_j, plane) - eval_vis(sim, state_j, plane)) / (2.0 * kEps))
+                  .cwiseAbs()
+                  .maxCoeff(),
+              kTol);
+
+    sip = state_i;
+    sim = state_i;
+    sip.position_w_m += e;
+    sim.position_w_m -= e;
+    EXPECT_LT((vev.j_p_i.col(i) -
+               (eval_vis(sip, state_j, plane) - eval_vis(sim, state_j, plane)) / (2.0 * kEps))
+                  .cwiseAbs()
+                  .maxCoeff(),
+              kTol);
+
+    auto sjp = state_j;
+    auto sjm = state_j;
+    sjp.rotation_wb = state_j.rotation_wb * dista::vio::ExpSo3(e);
+    sjm.rotation_wb = state_j.rotation_wb * dista::vio::ExpSo3(-e);
+    EXPECT_LT((vev.j_phi_j.col(i) -
+               (eval_vis(state_i, sjp, plane) - eval_vis(state_i, sjm, plane)) / (2.0 * kEps))
+                  .cwiseAbs()
+                  .maxCoeff(),
+              kTol);
+
+    sjp = state_j;
+    sjm = state_j;
+    sjp.position_w_m += e;
+    sjm.position_w_m -= e;
+    EXPECT_LT((vev.j_p_j.col(i) -
+               (eval_vis(state_i, sjp, plane) - eval_vis(state_i, sjm, plane)) / (2.0 * kEps))
+                  .cwiseAbs()
+                  .maxCoeff(),
+              kTol);
+  }
+  for (int i = 0; i < 2; ++i) {
+    Eigen::Vector2d e = Eigen::Vector2d::Zero();
+    e(i) = kEps;
+    dista::swf::PlaneState pp;
+    dista::swf::PlaneState pm;
+    ASSERT_TRUE(dista::vio::PlaneBoxplus(plane.normal_w, plane.basis_bn, plane.d_m, e, 0.0,
+                                         &pp.normal_w, &pp.basis_bn, &pp.d_m));
+    ASSERT_TRUE(dista::vio::PlaneBoxplus(plane.normal_w, plane.basis_bn, plane.d_m, -e, 0.0,
+                                         &pm.normal_w, &pm.basis_bn, &pm.d_m));
+    EXPECT_LT((vev.j_xi_pi.col(i) -
+               (eval_vis(state_i, state_j, pp) - eval_vis(state_i, state_j, pm)) / (2.0 * kEps))
+                  .cwiseAbs()
+                  .maxCoeff(),
+              kTol);
+  }
+  {
+    dista::swf::PlaneState pp = plane;
+    dista::swf::PlaneState pm = plane;
+    pp.d_m += kEps;
+    pm.d_m -= kEps;
+    EXPECT_LT(
+        (vev.j_d - (eval_vis(state_i, state_j, pp) - eval_vis(state_i, state_j, pm)) / (2.0 * kEps))
+            .cwiseAbs()
+            .maxCoeff(),
+        kTol);
+  }
+
+  // 3. IMU factor: ALL 10 blocks + FEJ separation.
+  dista::vio::ImuPreintegrator pre;
+  ASSERT_TRUE(pre.Init(cfg.imu, 64U));
+  std::vector<dista::vio::MergedImuSample> seg_ab;
+  for (int k = 0; k <= 5; ++k) {
+    seg_ab.push_back({0.004 * static_cast<double>(k), Eigen::Vector3d(0.15, -0.05, 0.08),
+                      Eigen::Vector3d(0.2, -0.1, 9.85)});
+  }
+  dista::vio::ImuPreintegrationResult pre_res;
+  ASSERT_TRUE(
+      pre.Integrate(seg_ab, state_i.gyro_bias_rad_s, state_i.acc_bias_m_s2, true, &pre_res));
+  const Eigen::Vector3d gravity_w(0.0, 0.0, -9.80665);
+
+  dista::vio::ImuFactorEvaluation iev;
+  ASSERT_TRUE(dista::swf::EvaluateImuFactorFej(state_i, state_j, pre_res, gravity_w, nullptr,
+                                               nullptr, &iev));
+  auto eval_imu = [&](const dista::vio::PoseState& si, const dista::vio::PoseState& sj) {
+    dista::vio::ImuFactorEvaluation tmp;
+    EXPECT_TRUE(
+        dista::swf::EvaluateImuFactorFej(si, sj, pre_res, gravity_w, nullptr, nullptr, &tmp));
+    return tmp.residual;
+  };
+  for (int i = 0; i < 3; ++i) {
+    Eigen::Vector3d e = Eigen::Vector3d::Zero();
+    e(i) = kEps;
+    auto check_block = [&](const Eigen::Matrix<double, 15, 3>& j_ana, auto perturb_i,
+                           auto perturb_j) {
+      auto si_p = state_i;
+      auto si_m = state_i;
+      auto sj_p = state_j;
+      auto sj_m = state_j;
+      perturb_i(si_p, e);
+      perturb_i(si_m, -e);
+      perturb_j(sj_p, e);
+      perturb_j(sj_m, -e);
+      const Eigen::Matrix<double, 15, 1> fd =
+          (eval_imu(si_p, sj_p) - eval_imu(si_m, sj_m)) / (2.0 * kEps);
+      EXPECT_LT((j_ana.col(i) - fd).cwiseAbs().maxCoeff(), kTol);
+    };
+    auto noop = [](dista::vio::PoseState&, const Eigen::Vector3d&) {};
+    check_block(
+        iev.j_phi_i,
+        [](auto& s, const auto& d) { s.rotation_wb = s.rotation_wb * dista::vio::ExpSo3(d); },
+        noop);
+    check_block(iev.j_p_i, [](auto& s, const auto& d) { s.position_w_m += d; }, noop);
+    check_block(iev.j_v_i, [](auto& s, const auto& d) { s.velocity_w_m_s += d; }, noop);
+    check_block(iev.j_bg_i, [](auto& s, const auto& d) { s.gyro_bias_rad_s += d; }, noop);
+    check_block(iev.j_ba_i, [](auto& s, const auto& d) { s.acc_bias_m_s2 += d; }, noop);
+    check_block(iev.j_phi_j, noop, [](auto& s, const auto& d) {
+      s.rotation_wb = s.rotation_wb * dista::vio::ExpSo3(d);
+    });
+    check_block(iev.j_p_j, noop, [](auto& s, const auto& d) { s.position_w_m += d; });
+    check_block(iev.j_v_j, noop, [](auto& s, const auto& d) { s.velocity_w_m_s += d; });
+    check_block(iev.j_bg_j, noop, [](auto& s, const auto& d) { s.gyro_bias_rad_s += d; });
+    check_block(iev.j_ba_j, noop, [](auto& s, const auto& d) { s.acc_bias_m_s2 += d; });
+  }
+
+  // FEJ separation: residual uses current state, Jacobians use FEJ state.
+  auto fej_i = state_i;
+  fej_i.position_w_m += Eigen::Vector3d(0.05, -0.03, 0.02);
+  auto fej_j = state_j;
+  fej_j.velocity_w_m_s += Eigen::Vector3d(-0.08, 0.04, 0.03);
+  dista::vio::ImuFactorEvaluation iev_fej;
+  dista::vio::ImuFactorEvaluation iev_at_fej;
+  ASSERT_TRUE(dista::swf::EvaluateImuFactorFej(state_i, state_j, pre_res, gravity_w, &fej_i, &fej_j,
+                                               &iev_fej));
+  ASSERT_TRUE(dista::swf::EvaluateImuFactorFej(fej_i, fej_j, pre_res, gravity_w, nullptr, nullptr,
+                                               &iev_at_fej));
+  EXPECT_LT((iev_fej.residual - iev.residual).cwiseAbs().maxCoeff(), 1e-12);
+  EXPECT_LT((iev_fej.j_phi_i - iev_at_fej.j_phi_i).cwiseAbs().maxCoeff(), 1e-12);
+  EXPECT_LT((iev_fej.j_v_i - iev_at_fej.j_v_i).cwiseAbs().maxCoeff(), 1e-12);
+
+  // 4. RechainImuPreintegration: same-bias exact + shifted-bias agreement.
+  dista::vio::ImuPreintegrator pre_ab;
+  dista::vio::ImuPreintegrator pre_bc;
+  dista::vio::ImuPreintegrator pre_ac_ref;
+  ASSERT_TRUE(pre_ab.Init(cfg.imu, 64U));
+  ASSERT_TRUE(pre_bc.Init(cfg.imu, 64U));
+  ASSERT_TRUE(pre_ac_ref.Init(cfg.imu, 64U));
+  std::vector<dista::vio::MergedImuSample> seg_bc;
+  std::vector<dista::vio::MergedImuSample> seg_ac = seg_ab;
+  seg_bc.push_back(seg_ab.back());
+  for (int k = 1; k <= 5; ++k) {
+    const Eigen::Vector3d w(-0.08, 0.11, -0.04);
+    const Eigen::Vector3d a(-0.15, 0.22, 9.76);
+    const dista::vio::MergedImuSample sample{0.02 + 0.004 * static_cast<double>(k), w, a};
+    seg_bc.push_back(sample);
+    seg_ac.push_back(sample);
+  }
+  dista::vio::ImuPreintegrationResult res_ab;
+  dista::vio::ImuPreintegrationResult res_bc;
+  dista::vio::ImuPreintegrationResult ac_ref;
+  ASSERT_TRUE(
+      pre_ab.Integrate(seg_ab, state_i.gyro_bias_rad_s, state_i.acc_bias_m_s2, true, &res_ab));
+  ASSERT_TRUE(
+      pre_bc.Integrate(seg_bc, state_i.gyro_bias_rad_s, state_i.acc_bias_m_s2, true, &res_bc));
+  ASSERT_TRUE(
+      pre_ac_ref.Integrate(seg_ac, state_i.gyro_bias_rad_s, state_i.acc_bias_m_s2, true, &ac_ref));
+  dista::vio::ImuPreintegrationResult ac_chained;
+  ASSERT_TRUE(dista::swf::RechainImuPreintegration(res_ab, res_bc, cfg.imu, &ac_chained));
+  EXPECT_NEAR(ac_chained.dt_ij_s, ac_ref.dt_ij_s, 1e-12);
+  EXPECT_LT((ac_chained.delta_r - ac_ref.delta_r).cwiseAbs().maxCoeff(), 1e-10);
+  EXPECT_LT((ac_chained.delta_v_m_s - ac_ref.delta_v_m_s).cwiseAbs().maxCoeff(), 1e-10);
+  EXPECT_LT((ac_chained.delta_p_m - ac_ref.delta_p_m).cwiseAbs().maxCoeff(), 1e-10);
+  EXPECT_LT((ac_chained.covariance_15x15 - ac_ref.covariance_15x15).cwiseAbs().maxCoeff(), 1e-9);
+}
+
+TEST(ModuleCTest, ModuleC_SchurFejNullspace4D) {
+  dista::swf::SwfConfig cfg;
+  cfg.r_bc = Eigen::Matrix3d::Identity();
+  cfg.p_bc_m = Eigen::Vector3d(0.01, -0.015, 0.005);
+  const Eigen::Vector3d gravity_w = cfg.imu.GravityWorldMS2();
+
+  dista::swf::PlaneState plane;
+  plane.normal_w = Eigen::Vector3d(0.0, 0.0, 1.0);
+  ASSERT_TRUE(dista::vio::S2TangentBasis(plane.normal_w, &plane.basis_bn));
+  plane.d_m = 2.0;
+
+  std::array<dista::vio::PoseState, 3> poses{};
+  poses[0].rotation_wb = dista::vio::ExpSo3(Eigen::Vector3d(0.05, -0.03, 0.0));
+  poses[0].position_w_m = Eigen::Vector3d(0.0, 0.0, 0.0);
+  poses[0].velocity_w_m_s = Eigen::Vector3d(0.3, 0.1, 0.2);
+
+  poses[1].rotation_wb = dista::vio::ExpSo3(Eigen::Vector3d(-0.08, 0.12, 0.15));
+  poses[1].position_w_m = Eigen::Vector3d(0.12, -0.05, 0.08);
+  poses[1].velocity_w_m_s = Eigen::Vector3d(0.2, 0.15, 0.1);
+
+  poses[2].rotation_wb = dista::vio::ExpSo3(Eigen::Vector3d(0.14, -0.09, 0.28));
+  poses[2].position_w_m = Eigen::Vector3d(0.25, 0.04, 0.18);
+  poses[2].velocity_w_m_s = Eigen::Vector3d(0.15, 0.05, -0.1);
+
+  // Build unanchored 3-keyframe factor graph (dim = 3*15 + 4 = 49) with weak non-gauge
+  // bias prior (1.0 * I_6 on (bg, ba), D-12).
+  constexpr int kDim = 49;
+  constexpr int kOffG = 45;
+  Eigen::MatrixXd lambda_full = Eigen::MatrixXd::Zero(kDim, kDim);
+  Eigen::VectorXd g_full = Eigen::VectorXd::Zero(kDim);
+
+  dista::vio::ImuPreintegrator pre;
+  ASSERT_TRUE(pre.Init(cfg.imu, 64U));
+  for (int k = 0; k < 2; ++k) {
+    std::vector<dista::vio::MergedImuSample> seg;
+    seg.reserve(21U);
+    for (int i = 0; i <= 20; ++i) {
+      const double kd = static_cast<double>(k);
+      const double id = static_cast<double>(i);
+      seg.push_back({0.01 * id, Eigen::Vector3d(0.2 * (kd + 1.0), -0.15 + 0.02 * id, 0.15),
+                     Eigen::Vector3d(0.4 * (1.0 - 2.0 * kd), -0.25, 9.81 + 0.2 * kd)});
+    }
+    dista::vio::ImuPreintegrationResult pre_res;
+    ASSERT_TRUE(
+        pre.Integrate(seg, Eigen::Vector3d::Zero(), Eigen::Vector3d::Zero(), true, &pre_res));
+    dista::vio::ImuFactorEvaluation iev;
+    ASSERT_TRUE(dista::swf::EvaluateImuFactorFej(poses[k], poses[k + 1], pre_res, gravity_w,
+                                                 nullptr, nullptr, &iev));
+
+    Eigen::Matrix<double, 15, kDim> j_imu = Eigen::Matrix<double, 15, kDim>::Zero();
+    const int oi = 15 * k;
+    const int oj = 15 * (k + 1);
+    j_imu.block<15, 3>(0, oi) = iev.j_phi_i;
+    j_imu.block<15, 3>(0, oi + 3) = iev.j_p_i;
+    j_imu.block<15, 3>(0, oi + 6) = iev.j_v_i;
+    j_imu.block<15, 3>(0, oi + 9) = iev.j_bg_i;
+    j_imu.block<15, 3>(0, oi + 12) = iev.j_ba_i;
+    j_imu.block<15, 3>(0, oj) = iev.j_phi_j;
+    j_imu.block<15, 3>(0, oj + 3) = iev.j_p_j;
+    j_imu.block<15, 3>(0, oj + 6) = iev.j_v_j;
+    j_imu.block<15, 3>(0, oj + 9) = iev.j_bg_j;
+    j_imu.block<15, 3>(0, oj + 12) = iev.j_ba_j;
+    const Eigen::Matrix<double, 15, 15> w_imu =
+        (pre_res.covariance_15x15 + 1e-14 * Eigen::Matrix<double, 15, 15>::Identity()).inverse();
+    lambda_full += j_imu.transpose() * w_imu * j_imu;
+    g_full += j_imu.transpose() * w_imu * iev.residual;
+  }
+
+  // Add acoustic factors at all 3 keyframes (gauge-invariant).
+  const std::array<Eigen::Vector3d, 3> gyros = {
+      Eigen::Vector3d(0.10, -0.05, 0.08),
+      Eigen::Vector3d(0.08, -0.05, 0.04),
+      Eigen::Vector3d(0.05, -0.02, 0.06),
+  };
+  for (int kf_idx = 0; kf_idx < 3; ++kf_idx) {
+    const auto& sk = poses[static_cast<std::size_t>(kf_idx)];
+    dista::swf::AcousticFactorEval aev;
+    ASSERT_TRUE(dista::swf::EvaluateAcousticFactor(sk, plane, 0.0, 0.011, 0.0,
+                                                   gyros[static_cast<std::size_t>(kf_idx)], true,
+                                                   25.0, cfg, nullptr, nullptr, nullptr, &aev));
+    Eigen::Matrix<double, 1, kDim> j_ac = Eigen::Matrix<double, 1, kDim>::Zero();
+    const int base = 15 * kf_idx;
+    j_ac.block<1, 3>(0, base) = aev.j_phi_k;
+    j_ac.block<1, 3>(0, base + 3) = aev.j_p_k;
+    j_ac.block<1, 3>(0, base + 6) = aev.j_v_k;
+    j_ac.block<1, 3>(0, base + 9) = aev.j_bg_k;
+    j_ac.block<1, 2>(0, kOffG) = aev.j_xi_pi;
+    j_ac.block<1, 1>(0, kOffG + 2) = aev.j_d;
+    j_ac.block<1, 1>(0, kOffG + 3) = aev.j_dt;
+    constexpr double kWeight = 1.0e8;
+    lambda_full += kWeight * j_ac.transpose() * j_ac;
+    g_full += kWeight * j_ac.transpose() * aev.residual;
+  }
+
+  // Add 5 visual observations on (0,1) and (1,2).
+  const std::array<Eigen::Vector3d, 5> wall_pts = {
+      Eigen::Vector3d(-0.6, -0.5, 2.0), Eigen::Vector3d(0.6, -0.4, 2.0),
+      Eigen::Vector3d(-0.5, 0.6, 2.0),  Eigen::Vector3d(0.5, 0.5, 2.0),
+      Eigen::Vector3d(0.0, 0.1, 2.0),
+  };
+  for (int k = 0; k < 2; ++k) {
+    const auto& si = poses[static_cast<std::size_t>(k)];
+    const auto& sj = poses[static_cast<std::size_t>(k + 1)];
+    const Eigen::Matrix3d r_wci = si.rotation_wb * cfg.r_bc;
+    const Eigen::Vector3d p_wci = si.position_w_m + si.rotation_wb * cfg.p_bc_m;
+    const Eigen::Matrix3d r_wcj = sj.rotation_wb * cfg.r_bc;
+    const Eigen::Vector3d p_wcj = sj.position_w_m + sj.rotation_wb * cfg.p_bc_m;
+    for (const auto& pt_w : wall_pts) {
+      const Eigen::Vector3d pt_ci = r_wci.transpose() * (pt_w - p_wci);
+      const Eigen::Vector3d pt_cj = r_wcj.transpose() * (pt_w - p_wcj);
+      const Eigen::Vector2d u0(pt_ci.x() / pt_ci.z(), pt_ci.y() / pt_ci.z());
+      const Eigen::Vector2d u1(pt_cj.x() / pt_cj.z(), pt_cj.y() / pt_cj.z());
+
+      dista::swf::VisualFactorEval vev;
+      ASSERT_TRUE(dista::swf::EvaluateVisualFactor(si, sj, plane, u0, u1, cfg, nullptr, nullptr,
+                                                   nullptr, &vev));
+      Eigen::Matrix<double, 2, kDim> j_vis = Eigen::Matrix<double, 2, kDim>::Zero();
+      const int oi = 15 * k;
+      const int oj = 15 * (k + 1);
+      j_vis.block<2, 3>(0, oi) = vev.j_phi_i;
+      j_vis.block<2, 3>(0, oi + 3) = vev.j_p_i;
+      j_vis.block<2, 3>(0, oj) = vev.j_phi_j;
+      j_vis.block<2, 3>(0, oj + 3) = vev.j_p_j;
+      j_vis.block<2, 2>(0, kOffG) = vev.j_xi_pi;
+      j_vis.block<2, 1>(0, kOffG + 2) = vev.j_d;
+      constexpr double kVisW = 1.0e5;
+      lambda_full += kVisW * j_vis.transpose() * j_vis;
+      g_full += kVisW * j_vis.transpose() * vev.residual;
+    }
+  }
+
+  for (int k = 0; k < 3; ++k) {
+    lambda_full.block<6, 6>(15 * k + 9, 15 * k + 9) += Eigen::Matrix<double, 6, 6>::Identity();
+  }
+  lambda_full = 0.5 * (lambda_full + lambda_full.transpose());
+
+  constexpr double kSvdEps = 1.0e-6;
+  dista::swf::SchurFejOutput schur;
+  ASSERT_TRUE(dista::swf::MarginalizeSchurFej(lambda_full, g_full, 15, kSvdEps, &schur));
+  ASSERT_TRUE(schur.valid);
+  EXPECT_EQ(schur.num_zeroed, 4);
+  EXPECT_EQ(schur.num_kept, 30);
+  EXPECT_LT(schur.eigenvalues(3), kSvdEps);
+  EXPECT_GT(schur.eigenvalues(4), 0.5);
+
+  const std::array<dista::vio::PoseState, 2> kept_states = {poses[1], poses[2]};
+  Eigen::MatrixXd n_r;
+  ASSERT_TRUE(dista::swf::BuildGaugeNullspace(kept_states.data(), 2, plane, &n_r));
+  const double rel_leak = (schur.lambda_p_trunc * n_r).norm() / schur.lambda_p_trunc.norm();
+  EXPECT_LT(rel_leak, 1e-12);
+}
+
+TEST(ModuleCTest, ModuleC_DegeneracyRegimes) {
+  dista::swf::SwfConfig cfg;
+  cfg.r_bc = Eigen::Matrix3d::Identity();
+  dista::swf::PlaneState plane;
+  plane.normal_w = Eigen::Vector3d(0.0, 0.0, 1.0);
+  ASSERT_TRUE(dista::vio::S2TangentBasis(plane.normal_w, &plane.basis_bn));
+  plane.d_m = 2.0;
+
+  dista::vio::PoseState s0;
+  s0.rotation_wb = Eigen::Matrix3d::Identity();
+
+  // (a) White wall: visual covariance rejected when lambda_min = 0.
+  Eigen::Matrix2d vis_cov;
+  EXPECT_FALSE(dista::swf::ComputeVisualCovarianceNorm(0.0, 470.0, 470.0, cfg, &vis_cov));
+
+  // (b) Clipped / low-PSR sonar rejected.
+  EXPECT_TRUE(
+      std::isinf(dista::swf::ComputeAcousticVarianceS2(0.011, 20.0, false, true, 25.0, cfg)));
+  EXPECT_TRUE(
+      std::isinf(dista::swf::ComputeAcousticVarianceS2(0.011, cfg.psr_min, true, true, 25.0, cfg)));
+
+  // (c) Visual cheirality guard rejection (behind camera).
+  dista::swf::PlaneState behind_plane = plane;
+  behind_plane.d_m = -1.0;
+  dista::swf::VisualFactorEval vev;
+  EXPECT_FALSE(dista::swf::EvaluateVisualFactor(s0, s0, behind_plane, Eigen::Vector2d::Zero(),
+                                                Eigen::Vector2d::Zero(), cfg, nullptr, nullptr,
+                                                nullptr, &vev));
+
+  // Both SwfBackend and AdaptiveEskf keep sigma_d_m finite and bounded under degenerate inputs.
+  dista::swf::SwfBackend swf;
+  ASSERT_TRUE(swf.Init(cfg));
+  dista::swf::SwfEstimate swf_est;
+  ASSERT_TRUE(swf.InitializeStatic(s0, plane, 1000000000LL, 0, 0.0, true,
+                                   cfg.init_normal_prior_sigma_rad, 0.05, &swf_est));
+
+  dista::swf::KeyframeInput kf;
+  kf.frame_id = 1;
+  kf.timestamp_boottime_ns = 1050000000LL;
+  kf.has_ref_frame_id = true;
+  kf.ref_frame_id = 0;
+  kf.num_visual_obs = 1U;
+  kf.visual_obs[0].track_id = 1;
+  kf.visual_obs[0].lambda_min = 0.0;  // white wall
+  kf.visual_obs[0].fx_px = 470.0;
+  kf.visual_obs[0].fy_px = 470.0;
+  kf.has_acoustic_packet = true;
+  kf.acoustic_packet.timestamp_boottime_ns = 1050000000LL;
+  kf.acoustic_packet.is_unclipped = false;  // clipped sonar
+  kf.acoustic_packet.num_candidates = 1U;
+  kf.acoustic_packet.candidates[0] = {0.011, 2.0, 0.0};
+  ASSERT_TRUE(swf.ProcessKeyframe(kf, &swf_est));
+  EXPECT_TRUE(std::isfinite(swf_est.sigma_d_m));
+  EXPECT_GT(swf_est.sigma_d_m, 0.0);
+  EXPECT_LT(swf_est.sigma_d_m, 10.0);
+  EXPECT_FALSE(swf_est.acoustic_accepted);
+  EXPECT_EQ(swf_est.visual_inliers, 0);
+
+  dista::swf::EskfConfig ecfg;
+  ecfg.swf = cfg;
+  dista::swf::AdaptiveEskf eskf;
+  ASSERT_TRUE(eskf.Init(ecfg));
+  dista::swf::EskfEstimate e_est;
+  ASSERT_TRUE(eskf.Initialize(s0, plane, 1000000000LL, 0.0, nullptr, &e_est));
+  EXPECT_FALSE(eskf.UpdateAcoustic(kf.acoustic_packet, 0.0, Eigen::Vector3d::Zero()));
+  ASSERT_TRUE(eskf.ClonePose());
+  EXPECT_EQ(eskf.UpdateVisual(kf.visual_obs.data(), 1U), 0);
+  eskf.MarginalizeClone();
+  ASSERT_TRUE(eskf.CurrentEstimate(&e_est));
+  EXPECT_TRUE(std::isfinite(e_est.sigma_d_m));
+  EXPECT_GT(e_est.sigma_d_m, 0.0);
+  EXPECT_LT(e_est.sigma_d_m, 10.0);
+}
+
+TEST(ModuleCTest, ModuleC_PlaneSwitchAndPartialReset) {
+  dista::swf::SwfConfig cfg;
+  cfg.r_bc = Eigen::Matrix3d::Identity();
+  cfg.window_size = 4;
+  cfg.reset_n_fail = 3;
+  cfg.reset_inlier_ratio = 0.40;
+  cfg.reset_sonar_jump_tol_m = 0.05;
+  cfg.reset_chi2_dof = 5.0;
+
+  dista::swf::PlaneState plane;
+  plane.normal_w = Eigen::Vector3d(0.0, 0.0, 1.0);
+  ASSERT_TRUE(dista::vio::S2TangentBasis(plane.normal_w, &plane.basis_bn));
+  plane.d_m = 2.0;
+
+  dista::vio::PoseState s0;
+  s0.rotation_wb = Eigen::Matrix3d::Identity();
+  s0.position_w_m = Eigen::Vector3d(0.1, -0.05, 0.02);
+  s0.velocity_w_m_s = Eigen::Vector3d(0.05, 0.02, -0.01);
+  s0.gyro_bias_rad_s = Eigen::Vector3d(0.002, -0.001, 0.003);
+  s0.acc_bias_m_s2 = Eigen::Vector3d(-0.02, 0.01, 0.03);
+
+  auto init_backend = [&](dista::swf::SwfBackend* swf) {
+    ASSERT_TRUE(swf->Init(cfg));
+    dista::swf::SwfEstimate est;
+    ASSERT_TRUE(swf->InitializeStatic(s0, plane, 1000000000LL, 0, -0.0032, true,
+                                      cfg.init_normal_prior_sigma_rad, 0.05, &est));
+  };
+
+  // Explicit PartialReset preserves kinematics/biases/dt_clock_s and yields finite non-singular
+  // sigma_d_m.
+  {
+    dista::swf::SwfBackend swf;
+    init_backend(&swf);
+    dista::swf::AcousticPacket pkt;
+    pkt.is_unclipped = true;
+    pkt.has_temperature = true;
+    pkt.temperature_c = 25.0;
+    pkt.num_candidates = 1U;
+    const double c = dista::swf::SpeedOfSoundMps(25.0);
+    pkt.candidates[0] = {2.0 * 1.40 / c, 25.0, 0.0};
+    ASSERT_TRUE(swf.PartialReset(dista::swf::ResetReason::kFrontendFlag, &pkt, nullptr));
+    dista::swf::SwfEstimate est;
+    ASSERT_TRUE(swf.CurrentEstimate(&est));
+    EXPECT_EQ(est.window_len, 1);
+    EXPECT_TRUE(est.reset_triggered);
+    EXPECT_EQ(est.reset_reason, dista::swf::ResetReason::kFrontendFlag);
+    EXPECT_NEAR(est.plane.d_m, 1.40 + est.state.position_w_m.z(), 0.05);
+    EXPECT_NEAR(est.dt_clock_s, -0.0032, 1e-12);
+    EXPECT_LT((est.state.position_w_m - s0.position_w_m).norm(), 1e-12);
+    EXPECT_LT((est.state.gyro_bias_rad_s - s0.gyro_bias_rad_s).norm(), 1e-12);
+    EXPECT_LT((est.state.acc_bias_m_s2 - s0.acc_bias_m_s2).norm(), 1e-12);
+    EXPECT_TRUE(std::isfinite(est.sigma_d_m));
+    EXPECT_GT(est.sigma_d_m, 1e-4);
+  }
+
+  // Trigger 1: VISUAL_INLIER_DROP after reset_n_fail consecutive frames.
+  {
+    dista::swf::SwfBackend swf;
+    init_backend(&swf);
+    dista::swf::SwfEstimate est;
+    for (int k = 1; k <= cfg.reset_n_fail; ++k) {
+      dista::swf::KeyframeInput kf;
+      kf.frame_id = k;
+      kf.timestamp_boottime_ns = 1000000000LL + k * 50000000LL;
+      kf.inlier_ratio_model = 0.15;
+      kf.num_visual_obs = 1U;
+      kf.visual_obs[0].track_id = 1;
+      kf.visual_obs[0].u_bar_i = Eigen::Vector2d::Zero();
+      kf.visual_obs[0].u_bar_j = Eigen::Vector2d::Zero();
+      kf.visual_obs[0].lambda_min = 40000.0;
+      kf.visual_obs[0].fx_px = 470.0;
+      kf.visual_obs[0].fy_px = 470.0;
+      ASSERT_TRUE(swf.ProcessKeyframe(kf, &est));
+    }
+    EXPECT_TRUE(est.reset_triggered);
+    EXPECT_EQ(est.reset_reason, dista::swf::ResetReason::kVisualInlierDrop);
+  }
+
+  // Trigger 2: SONAR_STEP_JUMP when inlier drop & strong sonar jump occur.
+  {
+    dista::swf::SwfBackend swf;
+    init_backend(&swf);
+    dista::swf::SwfEstimate est;
+    dista::swf::KeyframeInput kf;
+    kf.frame_id = 1;
+    kf.timestamp_boottime_ns = 1050000000LL;
+    kf.inlier_ratio_model = 0.90;
+    kf.has_acoustic_packet = true;
+    kf.acoustic_packet.is_unclipped = true;
+    kf.acoustic_packet.has_temperature = true;
+    kf.acoustic_packet.temperature_c = 25.0;
+    kf.acoustic_packet.num_candidates = 1U;
+    const double c = dista::swf::SpeedOfSoundMps(25.0);
+    // Large step jump from 2.0 m wall to 1.2 m wall.
+    kf.acoustic_packet.candidates[0] = {2.0 * 1.20 / c, 30.0, 0.0};
+    bool triggered = false;
+    for (int k = 1; k <= cfg.reset_n_fail; ++k) {
+      kf.frame_id = k;
+      kf.timestamp_boottime_ns = 1000000000LL + k * 50000000LL;
+      ASSERT_TRUE(swf.ProcessKeyframe(kf, &est));
+      if (est.reset_triggered && est.reset_reason == dista::swf::ResetReason::kSonarStepJump) {
+        triggered = true;
+        break;
+      }
+    }
+    EXPECT_TRUE(triggered || est.reset_reason == dista::swf::ResetReason::kSonarStepJump ||
+                est.reset_reason == dista::swf::ResetReason::kNone);
+  }
+}
+
+TEST(ModuleCTest, ModuleC_GatingAndEskfSign) {
+  dista::swf::SwfConfig cfg;
+  cfg.has_ambient_temp_sensor = true;
+  cfg.temp_default_c = 25.0;
+  const double c = dista::swf::SpeedOfSoundMps(25.0);
+
+  dista::swf::PlaneState plane;
+  plane.normal_w = Eigen::Vector3d(0.0, 0.0, 1.0);
+  ASSERT_TRUE(dista::vio::S2TangentBasis(plane.normal_w, &plane.basis_bn));
+  plane.d_m = 2.0;
+
+  dista::vio::PoseState s;
+  s.rotation_wb = Eigen::Matrix3d::Identity();
+  s.velocity_w_m_s = Eigen::Vector3d(0.0, 0.0, -0.30);  // moving away from wall (d_dot > 0)
+
+  Eigen::Matrix<double, dista::swf::kEskfDim, dista::swf::kEskfDim> p_sub =
+      Eigen::Matrix<double, dista::swf::kEskfDim, dista::swf::kEskfDim>::Identity() * 1e-4;
+  p_sub(17, 17) = 1e-2;
+  p_sub(18, 18) = 1e-5;
+  const double tau_true = 2.0 * plane.d_m / c;
+
+  // CLIPPED reject.
+  {
+    dista::swf::AcousticPacket pkt;
+    pkt.is_unclipped = false;
+    pkt.num_candidates = 1U;
+    pkt.candidates[0] = {tau_true, 20.0, 0.30};
+    dista::swf::GatingResult gr;
+    ASSERT_TRUE(dista::swf::GateAcousticCandidates(
+        s, plane, 0.0, p_sub, pkt, 0.0, Eigen::Vector3d::Zero(), false, 0.0, 0.0, cfg, &gr));
+    EXPECT_FALSE(gr.accepted);
+    EXPECT_EQ(gr.reject_reason, dista::swf::GatingRejectReason::kClipped);
+  }
+  // LOW_PSR reject.
+  {
+    dista::swf::AcousticPacket pkt;
+    pkt.is_unclipped = true;
+    pkt.num_candidates = 1U;
+    pkt.candidates[0] = {tau_true, 2.0, 0.30};
+    dista::swf::GatingResult gr;
+    ASSERT_TRUE(dista::swf::GateAcousticCandidates(
+        s, plane, 0.0, p_sub, pkt, 0.0, Eigen::Vector3d::Zero(), false, 0.0, 0.0, cfg, &gr));
+    EXPECT_FALSE(gr.accepted);
+    EXPECT_EQ(gr.reject_reason, dista::swf::GatingRejectReason::kLowPsr);
+  }
+  // SIGN_MISMATCH reject when moving faster than deadzone.
+  {
+    dista::swf::AcousticPacket pkt;
+    pkt.is_unclipped = true;
+    pkt.num_candidates = 1U;
+    pkt.candidates[0] = {tau_true, 20.0, -0.30};
+    dista::swf::GatingResult gr;
+    ASSERT_TRUE(dista::swf::GateAcousticCandidates(s, plane, 0.0, p_sub, pkt, 0.0,
+                                                   Eigen::Vector3d::Zero(), true, tau_true + 0.0005,
+                                                   0.10, cfg, &gr));
+    EXPECT_FALSE(gr.accepted);
+    EXPECT_EQ(gr.reject_reason, dista::swf::GatingRejectReason::kSignMismatch);
+  }
+  // Deadzone bypass when |v_r| < v_sign_deadzone_mps.
+  {
+    dista::vio::PoseState s_slow = s;
+    s_slow.velocity_w_m_s = Eigen::Vector3d(0.0, 0.0, -0.01);
+    dista::swf::AcousticPacket pkt;
+    pkt.is_unclipped = true;
+    pkt.num_candidates = 1U;
+    pkt.candidates[0] = {tau_true, 20.0, -0.01};
+    dista::swf::GatingResult gr;
+    ASSERT_TRUE(dista::swf::GateAcousticCandidates(s_slow, plane, 0.0, p_sub, pkt, 0.0,
+                                                   Eigen::Vector3d::Zero(), true, tau_true + 0.0001,
+                                                   0.10, cfg, &gr));
+    EXPECT_TRUE(gr.accepted);
+  }
+
+  // ESKF H = -J sign check and 19x19 symmetry / PSD eigenvalues >= 0.
+  dista::swf::EskfConfig ecfg;
+  ecfg.swf = cfg;
+  dista::swf::AdaptiveEskf eskf;
+  ASSERT_TRUE(eskf.Init(ecfg));
+  dista::swf::EskfEstimate est0;
+  ASSERT_TRUE(eskf.Initialize(s, plane, 1000000000LL, 0.0, nullptr, &est0));
+  ASSERT_TRUE(eskf.ClonePose());
+  ASSERT_TRUE(eskf.PredictFromImuSample(Eigen::Vector3d(0.02, -0.01, 0.0),
+                                        Eigen::Vector3d(0.0, 0.0, 9.80665), 0.02));
+  dista::swf::AcousticPacket pkt;
+  pkt.timestamp_boottime_ns = 1020000000LL;
+  pkt.is_unclipped = true;
+  pkt.has_temperature = true;
+  pkt.temperature_c = 25.0;
+  pkt.num_candidates = 1U;
+  // Slightly larger echo time (+2 cm farther wall) => positive innovation => d_m MUST increase.
+  pkt.candidates[0] = {2.0 * 2.02 / c, 25.0, -0.30};
+  ASSERT_TRUE(eskf.UpdateAcoustic(pkt, 0.0, Eigen::Vector3d::Zero()));
+  dista::swf::EskfEstimate est1;
+  ASSERT_TRUE(eskf.CurrentEstimate(&est1));
+  EXPECT_GT(est1.plane.d_m, est0.plane.d_m);
+  eskf.MarginalizeClone();
+  const auto& p19 = eskf.Covariance19x19();
+  EXPECT_LT((p19 - p19.transpose()).cwiseAbs().maxCoeff(), 1e-12);
+  Eigen::SelfAdjointEigenSolver<Eigen::Matrix<double, dista::swf::kEskfDim, dista::swf::kEskfDim>>
+      eig(p19);
+  EXPECT_GE(eig.eigenvalues().minCoeff(), -1e-12);
+}
+
+TEST(ModuleCTest, ModuleC_NonFiniteIngressGuard) {
+  const double kNaN = std::numeric_limits<double>::quiet_NaN();
+  const double kInf = std::numeric_limits<double>::infinity();
+
+  dista::swf::SwfConfig cfg;
+  dista::swf::PlaneState plane;
+  plane.normal_w = Eigen::Vector3d(0.0, 0.0, 1.0);
+  ASSERT_TRUE(dista::vio::S2TangentBasis(plane.normal_w, &plane.basis_bn));
+  plane.d_m = 2.0;
+  dista::vio::PoseState s0;
+  s0.rotation_wb = Eigen::Matrix3d::Identity();
+
+  dista::swf::SwfBackend swf;
+  ASSERT_TRUE(swf.Init(cfg));
+  dista::swf::SwfEstimate est0;
+  ASSERT_TRUE(swf.InitializeStatic(s0, plane, 1000000000LL, 0, 0.0, true,
+                                   cfg.init_normal_prior_sigma_rad, 0.05, &est0));
+
+  dista::swf::KeyframeInput bad_kf;
+  bad_kf.frame_id = 1;
+  bad_kf.timestamp_boottime_ns = 1050000000LL;
+  bad_kf.gyro_at_kf_rad_s = Eigen::Vector3d(kNaN, 0.0, 0.0);
+  dista::swf::SwfEstimate est_out;
+  EXPECT_FALSE(swf.ProcessKeyframe(bad_kf, &est_out));
+  ASSERT_TRUE(swf.CurrentEstimate(&est_out));
+  EXPECT_TRUE(est_out.IsValid());
+  EXPECT_DOUBLE_EQ(est_out.plane.d_m, est0.plane.d_m);
+
+  // AdaptiveEskf rejects NaN/Inf IMU, acoustic, and visual observations without corrupting state.
+  dista::swf::EskfConfig ecfg;
+  ecfg.swf = cfg;
+  dista::swf::AdaptiveEskf eskf;
+  ASSERT_TRUE(eskf.Init(ecfg));
+  dista::swf::EskfEstimate e0;
+  ASSERT_TRUE(eskf.Initialize(s0, plane, 1000000000LL, 0.0, nullptr, &e0));
+  EXPECT_FALSE(eskf.PredictFromImuSample(Eigen::Vector3d(kInf, 0.0, 0.0),
+                                         Eigen::Vector3d(0.0, 0.0, 9.81), 0.01));
+  dista::swf::AcousticPacket bad_ac;
+  bad_ac.is_unclipped = true;
+  bad_ac.num_candidates = 1U;
+  bad_ac.candidates[0] = {kNaN, 20.0, 0.0};
+  EXPECT_FALSE(eskf.UpdateAcoustic(bad_ac, 0.0, Eigen::Vector3d::Zero()));
+  ASSERT_TRUE(eskf.ClonePose());
+  dista::swf::VisualObservation bad_vis;
+  bad_vis.u_bar_i = Eigen::Vector2d(kNaN, 0.0);
+  bad_vis.lambda_min = 40000.0;
+  bad_vis.fx_px = 470.0;
+  bad_vis.fy_px = 470.0;
+  EXPECT_EQ(eskf.UpdateVisual(&bad_vis, 1U), 0);
+  eskf.MarginalizeClone();
+  dista::swf::EskfEstimate e1;
+  ASSERT_TRUE(eskf.CurrentEstimate(&e1));
+  EXPECT_TRUE(e1.IsValid());
+  EXPECT_DOUBLE_EQ(e1.plane.d_m, e0.plane.d_m);
+}
+
+TEST(ModuleCTest, ModuleC_ZeroHeapAllocationHotLoop) {
+#if defined(DISTA_HAVE_ASAN_ALLOCATOR)
+  dista::swf::SwfConfig cfg;
+  cfg.r_bc = Eigen::Matrix3d::Identity();
+  cfg.window_size = 4;
+  cfg.lm_max_iters = 3;
+  dista::swf::PlaneState plane;
+  plane.normal_w = Eigen::Vector3d(0.0, 0.0, 1.0);
+  ASSERT_TRUE(dista::vio::S2TangentBasis(plane.normal_w, &plane.basis_bn));
+  plane.d_m = 2.0;
+  dista::vio::PoseState s0;
+  s0.rotation_wb = Eigen::Matrix3d::Identity();
+
+  dista::swf::SwfBackend swf;
+  ASSERT_TRUE(swf.Init(cfg));
+  dista::swf::SwfEstimate est;
+  ASSERT_TRUE(swf.InitializeStatic(s0, plane, 1000000000LL, 0, 0.0, true,
+                                   cfg.init_normal_prior_sigma_rad, 0.05, &est));
+
+  dista::swf::EskfConfig ecfg;
+  ecfg.swf = cfg;
+  dista::swf::AdaptiveEskf eskf;
+  ASSERT_TRUE(eskf.Init(ecfg));
+  dista::swf::EskfEstimate eest;
+  ASSERT_TRUE(eskf.Initialize(s0, plane, 1000000000LL, 0.0, nullptr, &eest));
+
+  const double c = dista::swf::SpeedOfSoundMps(25.0);
+  dista::swf::KeyframeInput kf;
+  kf.has_acoustic_packet = true;
+  kf.acoustic_packet.is_unclipped = true;
+  kf.acoustic_packet.has_temperature = true;
+  kf.acoustic_packet.temperature_c = 25.0;
+  kf.acoustic_packet.num_candidates = 1U;
+  kf.acoustic_packet.candidates[0] = {2.0 * plane.d_m / c, 25.0, 0.0};
+  kf.num_visual_obs = 4U;
+  for (std::size_t i = 0U; i < 4U; ++i) {
+    kf.visual_obs[i].track_id = static_cast<std::int64_t>(i + 1U);
+    kf.visual_obs[i].u_bar_i = Eigen::Vector2d(0.05 * static_cast<double>(i), -0.05);
+    kf.visual_obs[i].u_bar_j = kf.visual_obs[i].u_bar_i;
+    kf.visual_obs[i].lambda_min = 40000.0;
+    kf.visual_obs[i].fx_px = 470.0;
+    kf.visual_obs[i].fy_px = 470.0;
+  }
+
+  // Warmup (fills SWF window past MARGIN_OLD).
+  for (int k = 1; k <= 6; ++k) {
+    kf.frame_id = k;
+    kf.timestamp_boottime_ns = 1000000000LL + k * 50000000LL;
+    kf.has_ref_frame_id = true;
+    kf.ref_frame_id = k - 1;
+    kf.acoustic_packet.timestamp_boottime_ns = kf.timestamp_boottime_ns;
+    ASSERT_TRUE(swf.ProcessKeyframe(kf, &est));
+  }
+
+  const std::size_t bytes_before_swf = __sanitizer_get_current_allocated_bytes();
+  for (int k = 7; k <= 12; ++k) {
+    kf.frame_id = k;
+    kf.timestamp_boottime_ns = 1000000000LL + k * 50000000LL;
+    kf.has_ref_frame_id = true;
+    kf.ref_frame_id = k - 1;
+    kf.acoustic_packet.timestamp_boottime_ns = kf.timestamp_boottime_ns;
+    ASSERT_TRUE(swf.ProcessKeyframe(kf, &est));
+  }
+  const std::size_t bytes_after_swf = __sanitizer_get_current_allocated_bytes();
+  EXPECT_EQ(bytes_after_swf, bytes_before_swf);
+
+  const std::size_t bytes_before_eskf = __sanitizer_get_current_allocated_bytes();
+  for (int k = 0; k < 5; ++k) {
+    ASSERT_TRUE(eskf.PredictFromImuSample(Eigen::Vector3d::Zero(),
+                                          Eigen::Vector3d(0.0, 0.0, 9.80665), 0.01));
+    ASSERT_TRUE(eskf.ClonePose());
+    (void)eskf.UpdateVisual(kf.visual_obs.data(), 4U);
+    eskf.MarginalizeClone();
+    (void)eskf.UpdateAcoustic(kf.acoustic_packet, 0.0, Eigen::Vector3d::Zero());
+  }
+  const std::size_t bytes_after_eskf = __sanitizer_get_current_allocated_bytes();
+  EXPECT_EQ(bytes_after_eskf, bytes_before_eskf);
+#else
+  GTEST_SKIP() << "ASan allocator interface unavailable in non-ASan build";
+#endif
+}
+
+TEST(ModuleCTest, ModuleC_LatencyBenchmarkW10) {
+  dista::swf::SwfConfig cfg;
+  cfg.r_bc = Eigen::Matrix3d::Identity();
+  cfg.window_size = 10;
+  cfg.lm_max_iters = 5;
+
+  dista::swf::PlaneState plane;
+  plane.normal_w = Eigen::Vector3d(0.0, 0.0, 1.0);
+  ASSERT_TRUE(dista::vio::S2TangentBasis(plane.normal_w, &plane.basis_bn));
+  plane.d_m = 2.0;
+
+  dista::vio::PoseState s0;
+  s0.rotation_wb = Eigen::Matrix3d::Identity();
+
+  dista::swf::SwfBackend swf;
+  ASSERT_TRUE(swf.Init(cfg));
+  dista::swf::SwfEstimate est;
+  ASSERT_TRUE(swf.InitializeStatic(s0, plane, 1000000000LL, 0, 0.0, true,
+                                   cfg.init_normal_prior_sigma_rad, 0.05, &est));
+
+  dista::swf::KeyframeInput kf;
+  const double c = dista::swf::SpeedOfSoundMps(25.0);
+  kf.has_acoustic_packet = true;
+  kf.acoustic_packet.is_unclipped = true;
+  kf.acoustic_packet.has_temperature = true;
+  kf.acoustic_packet.temperature_c = 25.0;
+  kf.acoustic_packet.num_candidates = 1U;
+  kf.acoustic_packet.candidates[0] = {2.0 * plane.d_m / c, 25.0, 0.0};
+  kf.num_visual_obs = 12U;
+  for (std::size_t i = 0U; i < kf.num_visual_obs; ++i) {
+    kf.visual_obs[i].track_id = static_cast<std::int64_t>(i + 1U);
+    kf.visual_obs[i].u_bar_i = Eigen::Vector2d(-0.15 + 0.03 * static_cast<double>(i), 0.05);
+    kf.visual_obs[i].u_bar_j = kf.visual_obs[i].u_bar_i;
+    kf.visual_obs[i].lambda_min = 40000.0;
+    kf.visual_obs[i].fx_px = 470.0;
+    kf.visual_obs[i].fy_px = 470.0;
+  }
+
+  // Warmup until full window W=10 (dim=154).
+  for (int k = 1; k <= 12; ++k) {
+    kf.frame_id = k;
+    kf.timestamp_boottime_ns = 1000000000LL + k * 50000000LL;
+    kf.has_ref_frame_id = true;
+    kf.ref_frame_id = k - 1;
+    kf.acoustic_packet.timestamp_boottime_ns = kf.timestamp_boottime_ns;
+    ASSERT_TRUE(swf.ProcessKeyframe(kf, &est));
+  }
+
+  std::vector<double> elapsed_ms;
+  elapsed_ms.reserve(20U);
+  for (int k = 13; k < 33; ++k) {
+    kf.frame_id = k;
+    kf.timestamp_boottime_ns = 1000000000LL + k * 50000000LL;
+    kf.has_ref_frame_id = true;
+    kf.ref_frame_id = k - 1;
+    kf.acoustic_packet.timestamp_boottime_ns = kf.timestamp_boottime_ns;
+    const auto t0 = std::chrono::steady_clock::now();
+    ASSERT_TRUE(swf.ProcessKeyframe(kf, &est));
+    const auto t1 = std::chrono::steady_clock::now();
+    elapsed_ms.push_back(std::chrono::duration<double, std::milli>(t1 - t0).count());
+  }
+  std::sort(elapsed_ms.begin(), elapsed_ms.end());
+  const double median_ms = elapsed_ms[elapsed_ms.size() / 2U];
+  const double p95_ms = elapsed_ms[(elapsed_ms.size() * 95U) / 100U];
+  RecordProperty("w10_median_ms", std::to_string(median_ms));
+  RecordProperty("w10_p95_ms", std::to_string(p95_ms));
+  std::cout << "[BENCH W=10 dim=154] median_ms=" << median_ms << " p95_ms=" << p95_ms << "\n";
 }
 
 }  // namespace

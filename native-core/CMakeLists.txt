@@ -52,6 +52,9 @@ add_library(dista_core STATIC
   src/vio/vision_klt.cpp
   src/vio/planar_homography.cpp
   src/vio/vio_frontend.cpp
+  src/swf/swf_factors.cpp
+  src/swf/swf_backend.cpp
+  src/swf/adaptive_eskf.cpp
 )
 
 target_include_directories(dista_core
