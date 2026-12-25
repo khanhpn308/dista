@@ -79,6 +79,7 @@ __all__ = [
 _STATE_KEYFRAME_DIM: int = 15
 _STATE_GLOBAL_DIM: int = 4
 _EIGEN_PINV_REL_FLOOR: float = 1.0e-14
+_EIGEN_REL_NOISE_FLOOR: float = 1.0e-13
 _EIGEN_COND_THRESHOLD: float = 1.0e12
 _COV_VAR_MIN_CLAMP: float = 1.0e-10
 _MIN_INNOVATION_VAR_S2: float = 1.0e-18
@@ -192,10 +193,10 @@ def _copy_plane(plane: PlaneState) -> PlaneState:
 def _safe_sym_solve(mat: Float64Array, rhs: Float64Array, svd_eps: float) -> Float64Array:
     """Solve symmetric PSD system `mat @ x = rhs` via Cholesky with eigh pinv fallback."""
     sym = 0.5 * (mat + mat.T)
-    tol = max(svd_eps * 1.0e-4, _EIGEN_PINV_REL_FLOOR)
     evals, evecs = np.linalg.eigh(sym)
     min_eval = float(evals[0])
     max_eval = float(evals[-1])
+    tol = max(svd_eps * 1.0e-4, _EIGEN_PINV_REL_FLOOR, max(0.0, max_eval) * _EIGEN_REL_NOISE_FLOOR)
     if min_eval > tol and max_eval / min_eval < _EIGEN_COND_THRESHOLD:
         try:
             factor = cho_factor(sym, lower=True, check_finite=False)
@@ -220,10 +221,11 @@ def _safe_sym_solve(mat: Float64Array, rhs: Float64Array, svd_eps: float) -> Flo
 
 
 def _safe_sym_inv(mat: Float64Array, min_eval: float) -> Float64Array:
-    """Symmetric eigendecomposition pseudoinverse zeroing eigenvalues <= min_eval."""
+    """Symmetric eigendecomposition pseudoinverse zeroing eigenvalues <= eff_min."""
     sym = 0.5 * (mat + mat.T)
     evals, evecs = np.linalg.eigh(sym)
-    keep = evals > min_eval
+    eff_min = max(min_eval, max(0.0, float(evals[-1])) * _EIGEN_REL_NOISE_FLOOR)
+    keep = evals > eff_min
     if not np.any(keep):
         return np.zeros_like(sym, dtype=np.float64)
     u_keep = evecs[:, keep]
@@ -314,7 +316,8 @@ def marginalize_schur_fej(
         g_p = g_r - l_rm @ y_vec
 
     evals, evecs = np.linalg.eigh(lambda_p)
-    keep = evals >= svd_eps
+    eff_eps = max(svd_eps, max(0.0, float(evals[-1])) * _EIGEN_REL_NOISE_FLOOR)
+    keep = evals >= eff_eps
     num_zeroed = int(np.sum(~keep))
 
     if np.any(keep):
