@@ -27,6 +27,7 @@ dista-profile = "dista_research.profiling:main"
 dista-verify-sonar = "dista_research.sonar_verify:main"
 dista-export-golden = "dista_research.export_golden:main"
 dista-export-module-b-golden = "dista_research.export_module_b_golden:main"
+dista-export-module-c-golden = "dista_research.export_module_c_golden:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]

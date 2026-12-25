@@ -9,12 +9,15 @@ from typing import Any
 
 import numpy as np
 import scipy
+from numpy.typing import NDArray
 from scipy.special import erfc, gammainc
 
 from dista_research.chirp import generate_up_chirp, speed_of_sound_mps
 from dista_research.config import ChirpConfig, SonarDspConfig
 from dista_research.sonar_dsp import FftMatchedFilter
 from dista_research.sonar_verify import parabolic_peak_interp
+
+Float64Array = NDArray[np.float64]
 
 
 def chirp_rms_bandwidth_hz(bandwidth_hz: float) -> float:
@@ -191,4 +194,129 @@ def run_monte_carlo_snr_sweep(
             "outlier_thresh_m": outlier_thresh_m,
         },
         points=tuple(points),
+    )
+
+
+def spectral_rms_bandwidth_hz(
+    signal: NDArray[np.float64] | NDArray[np.float32],
+    sample_rate_hz: float,
+) -> float:
+    """Compute RMS bandwidth beta_rms from the one-sided real FFT power spectrum (Spec §7.2)."""
+    if not math.isfinite(sample_rate_hz) or sample_rate_hz <= 0.0:
+        raise ValueError("sample_rate_hz must be finite and positive")
+    sig = np.asarray(signal, dtype=np.float64)
+    if sig.ndim != 1 or sig.size == 0:
+        raise ValueError("signal must be a non-empty 1D array")
+    if not np.all(np.isfinite(sig)):
+        raise ValueError("signal must contain only finite values")
+
+    spec = np.abs(np.fft.rfft(sig)) ** 2
+    total_energy = float(np.sum(spec))
+    if not math.isfinite(total_energy) or total_energy <= 0.0:
+        raise ValueError("signal must have positive finite spectral energy")
+
+    freqs = np.fft.rfftfreq(sig.size, d=1.0 / sample_rate_hz)
+    f_mean = float(np.sum(freqs * spec) / total_energy)
+    var_f = float(np.sum(((freqs - f_mean) ** 2) * spec) / total_energy)
+    return math.sqrt(max(var_f, 0.0))
+
+
+def crlb_delay_variance_from_beta_s2(snr_out_linear: float, beta_rms_hz: float) -> float:
+    """Cramer-Rao Lower Bound on delay variance using spectral beta_rms (Spec §7.2 Eq. 238)."""
+    if not math.isfinite(snr_out_linear) or snr_out_linear <= 0.0:
+        raise ValueError("snr_out_linear must be finite and positive")
+    if not math.isfinite(beta_rms_hz) or beta_rms_hz <= 0.0:
+        raise ValueError("beta_rms_hz must be finite and positive")
+    return 1.0 / (4.0 * math.pi * math.pi * snr_out_linear * beta_rms_hz * beta_rms_hz)
+
+
+def zzb_delay_variance_from_beta_s2(
+    snr_out_linear: float,
+    beta_rms_hz: float,
+    gate_duration_s: float,
+) -> float:
+    """Ziv-Zakai Bound on delay variance using spectral beta_rms (Spec §7.2 Eq. 238)."""
+    if not math.isfinite(gate_duration_s) or gate_duration_s <= 0.0:
+        raise ValueError("gate_duration_s must be finite and positive")
+    crlb_var = crlb_delay_variance_from_beta_s2(snr_out_linear, beta_rms_hz)
+    z = snr_out_linear / 4.0
+    prior_term = (gate_duration_s * gate_duration_s / 12.0) * float(erfc(math.sqrt(z)))
+    local_term = crlb_var * float(gammainc(1.5, z))
+    return max(crlb_var, prior_term + local_term)
+
+
+@dataclass(frozen=True)
+class FusedCrlbResult:
+    """Fused Fisher Information Matrix eigendecomposition and gauge-invariant d_perp CRLB."""
+
+    fim_total: Float64Array
+    cov_pinv: Float64Array
+    eigenvalues: Float64Array
+    crlb_d_m: float
+    rank: int
+
+
+def compute_fused_fim_crlb(
+    fim_vis: Float64Array,
+    fim_acou: Float64Array,
+    fim_imu: Float64Array,
+    fim_prior: Float64Array,
+    j_d_perp_full: Float64Array,
+    rcond: float = 1e-12,
+) -> FusedCrlbResult:
+    """Compute fused FIM pseudoinverse and gauge-invariant CRLB for d_perp (Spec §7.2)."""
+    if not math.isfinite(rcond) or rcond <= 0.0:
+        raise ValueError("rcond must be finite and positive")
+
+    i_vis = np.asarray(fim_vis, dtype=np.float64)
+    i_acou = np.asarray(fim_acou, dtype=np.float64)
+    i_imu = np.asarray(fim_imu, dtype=np.float64)
+    i_prior = np.asarray(fim_prior, dtype=np.float64)
+    j_vec = np.asarray(j_d_perp_full, dtype=np.float64).reshape(-1)
+
+    dim = j_vec.size
+    if dim == 0:
+        raise ValueError("j_d_perp_full must be non-empty")
+    for name, mat in (
+        ("fim_vis", i_vis),
+        ("fim_acou", i_acou),
+        ("fim_imu", i_imu),
+        ("fim_prior", i_prior),
+    ):
+        if mat.shape != (dim, dim) or not np.all(np.isfinite(mat)):
+            raise ValueError(f"{name} must be a finite ({dim}, {dim}) matrix")
+    if not np.all(np.isfinite(j_vec)):
+        raise ValueError("j_d_perp_full must be finite")
+
+    fim_sum = i_vis + i_acou + i_imu + i_prior
+    fim_total = 0.5 * (fim_sum + fim_sum.T)
+
+    eigvals, eigvecs = np.linalg.eigh(fim_total)
+    max_eig = float(np.max(eigvals)) if eigvals.size > 0 else 0.0
+    if max_eig <= 0.0:
+        cov_pinv = np.zeros((dim, dim), dtype=np.float64)
+        return FusedCrlbResult(
+            fim_total=fim_total,
+            cov_pinv=cov_pinv,
+            eigenvalues=eigvals,
+            crlb_d_m=float("inf"),
+            rank=0,
+        )
+
+    cutoff = rcond * max_eig
+    keep = eigvals > cutoff
+    rank = int(np.sum(keep))
+    inv_eigs = np.zeros_like(eigvals)
+    inv_eigs[keep] = 1.0 / eigvals[keep]
+    cov_pinv = (eigvecs * inv_eigs) @ eigvecs.T
+    cov_pinv = 0.5 * (cov_pinv + cov_pinv.T)
+
+    var_d = float(j_vec @ cov_pinv @ j_vec)
+    crlb_d_m = math.sqrt(max(var_d, 0.0))
+    return FusedCrlbResult(
+        fim_total=fim_total,
+        cov_pinv=cov_pinv,
+        eigenvalues=eigvals,
+        crlb_d_m=crlb_d_m,
+        rank=rank,
     )
