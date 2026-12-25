@@ -8,7 +8,7 @@ if [[ $# -lt 1 ]]; then
 fi
 
 SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-$HOME/Android/Sdk}}"
-LLVM_OBJDUMP="${LLVM_OBJDUMP:-$(find "$SDK_ROOT/ndk" -maxdepth 6 -name llvm-objdump -type f 2>/dev/null | sort -V | tail -n 1 || true)}"
+LLVM_OBJDUMP="${LLVM_OBJDUMP:-$(find "$SDK_ROOT/ndk" -maxdepth 8 -name llvm-objdump -type f 2>/dev/null | sort -V | tail -n 1 || true)}"
 ZIPALIGN="${ZIPALIGN:-$(find "$SDK_ROOT/build-tools" -maxdepth 3 -name zipalign -type f 2>/dev/null | sort -V | tail -n 1 || true)}"
 
 if [[ -z "$LLVM_OBJDUMP" || ! -x "$LLVM_OBJDUMP" ]]; then

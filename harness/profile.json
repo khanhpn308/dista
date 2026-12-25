@@ -25,9 +25,9 @@
       "agp": "9.5.0",
       "gradle": "9.6.0",
       "kotlin_mode": "built-in",
-      "compose_bom": "2026.12.00",
+      "compose_bom": "2026.09.00",
       "oboe": "1.11.2",
-      "detekt": "2.0.0",
+      "detekt": "2.0.0-alpha.8",
       "abis": [
         "arm64-v8a"
       ]
@@ -35,22 +35,22 @@
   },
   "stages": {
     "python": {
-      "enabled": false,
+      "enabled": true,
       "gates": {
         "format_lint": {
           "commands": [
-            ["ruff", "format", "--check", "research"],
-            ["ruff", "check", "research"]
+            ["ruff", "format", "--check", "--config", "research/pyproject.toml", "research"],
+            ["ruff", "check", "--config", "research/pyproject.toml", "research"]
           ]
         },
         "typecheck": {
           "commands": [
-            ["mypy", "research/src"]
+            ["mypy", "--config-file", "research/pyproject.toml", "research/src"]
           ]
         },
         "unit_test": {
           "commands": [
-            ["pytest", "research/tests", "-q", "--junitxml=harness/out/latest-pytest.xml"]
+            ["python3", "-m", "pytest", "-c", "research/pyproject.toml", "research/tests", "-q", "--junitxml=harness/out/latest-pytest.xml"]
           ],
           "test_report": {
             "format": "junit_xml",
@@ -62,7 +62,7 @@
       }
     },
     "native_host": {
-      "enabled": false,
+      "enabled": true,
       "gates": {
         "format": {
           "commands": [
@@ -101,7 +101,7 @@
       }
     },
     "android": {
-      "enabled": false,
+      "enabled": true,
       "gates": {
         "build": {
           "commands": [
@@ -120,7 +120,7 @@
         },
         "jvm_test": {
           "commands": [
-            ["./android/gradlew", "-p", "android", ":app:testDebugUnitTest"]
+            ["./android/gradlew", "-p", "android", ":app:testDebugUnitTest", "--rerun-tasks"]
           ],
           "test_report": {
             "format": "junit_xml",

@@ -17,6 +17,7 @@ research/runs/
 
 # ---- C++ / CMake (native-core/) ----
 build/
+build-*/
 out/
 cmake-build-*/
 compile_commands.json
@@ -33,7 +34,7 @@ android/local.properties
 android/**/build/
 android/captures/
 android/.idea/
-android/.cxx/
+android/**/.cxx/
 *.iml
 *.hprof
 *.apk
