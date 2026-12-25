@@ -1,0 +1,358 @@
+{
+  "beta_rms_hz": 565.6824857641894,
+  "config": {
+    "bootstrap_mode": "sensor",
+    "c_mps": 346.45,
+    "clock_offset_s": 0.01,
+    "config_by_snr": [
+      {
+        "eskf": {
+          "dt_random_walk_s_sqrt_hz": 1e-05,
+          "enable_stochastic_cloning": true,
+          "init_ba_sigma_m_s2": 0.1,
+          "init_bg_sigma_rad_s": 0.01,
+          "init_d_sigma_m": 0.1,
+          "init_dt_sigma_s": 0.05,
+          "init_normal_sigma_rad": 0.4363323129985824,
+          "init_pos_sigma_m": 0.0001,
+          "init_rot_sigma_rad": 0.02,
+          "init_vel_sigma_mps": 0.05,
+          "swf": {
+            "cauchy_delta": 2.385,
+            "collocated_min_range_m": 0.6,
+            "fej_svd_eps": 1e-08,
+            "gating_chi2_threshold": 9.21,
+            "gauge_pos_sigma_m": 0.0001,
+            "gauge_yaw_sigma_rad": 0.0001,
+            "has_ambient_temp_sensor": true,
+            "huber_delta": 1.345,
+            "imu": {
+              "gravity_m_s2": 9.80665,
+              "imu_max_gap_s": 0.05,
+              "reprop_ba_thresh_m_s2": 0.5,
+              "reprop_bg_thresh_rad_s": 0.05,
+              "sigma_a_m_s2_sqrt_hz": 0.02,
+              "sigma_ba_m_s3_sqrt_hz": 0.002,
+              "sigma_bg_rad_s2_sqrt_hz": 0.0002,
+              "sigma_g_rad_s_sqrt_hz": 0.002
+            },
+            "init_min_translation_m": 0.05,
+            "init_normal_prior_sigma_rad": 0.4363323129985824,
+            "kappa_psr": 10.0,
+            "lambda_0": 25000.0,
+            "lambda_th": 2500.0,
+            "lm_damp_floor": 1e-06,
+            "lm_init_lambda": 0.001,
+            "lm_max_iters": 4,
+            "lm_step_tol": 1e-07,
+            "p_bc_m": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "p_bm_m": [
+              0.0,
+              0.07,
+              0.0
+            ],
+            "p_bs_m": [
+              0.0,
+              -0.07,
+              0.0
+            ],
+            "psr_min": 5.0,
+            "r_bc": [
+              [
+                1.0,
+                0.0,
+                0.0
+              ],
+              [
+                0.0,
+                1.0,
+                0.0
+              ],
+              [
+                0.0,
+                0.0,
+                1.0
+              ]
+            ],
+            "ray_normal_eps": 0.001,
+            "reset_chi2_dof": 5.0,
+            "reset_inlier_ratio": 0.4,
+            "reset_n_fail": 3,
+            "reset_sonar_jump_tol_m": 0.05,
+            "sigma_dt_prior_s": 0.05,
+            "sigma_px": 1.0,
+            "sigma_tau_0_s": 0.0002813503106374071,
+            "sigma_temp_c": 4.0,
+            "temp_default_c": 25.0,
+            "use_collocated_approx": false,
+            "v_doppler_gate_mps": 0.25,
+            "v_sign_deadzone_mps": 0.05,
+            "window_size": 10,
+            "z_min_m": 0.15
+          }
+        },
+        "sim": {
+          "acc_bias_true_m_s2": [
+            0.02,
+            -0.03,
+            0.01
+          ],
+          "chirp": {
+            "amplitude": 0.8,
+            "bandwidth_hz": 4000.0,
+            "chirp_duration_s": 0.04,
+            "f0_hz": 16000.0,
+            "inter_chirp_gap_s": 0.04,
+            "sample_rate_hz": 48000,
+            "tukey_alpha": 0.25,
+            "window_type": "hann"
+          },
+          "clutter_psr_max": 14.0,
+          "clutter_psr_min": 6.0,
+          "dt_clock_true_s": 0.01,
+          "duration_s": 5.0,
+          "focal_length_px": 471.0,
+          "gyro_bias_true_rad_s": [
+            0.004,
+            -0.003,
+            0.002
+          ],
+          "imu_noise": {
+            "gravity_m_s2": 9.80665,
+            "imu_max_gap_s": 0.05,
+            "reprop_ba_thresh_m_s2": 0.5,
+            "reprop_bg_thresh_rad_s": 0.05,
+            "sigma_a_m_s2_sqrt_hz": 0.02,
+            "sigma_ba_m_s3_sqrt_hz": 0.002,
+            "sigma_bg_rad_s2_sqrt_hz": 0.0002,
+            "sigma_g_rad_s_sqrt_hz": 0.002
+          },
+          "imu_rate_hz": 250.0,
+          "initial_pos_w_m": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "is_unclipped": true,
+          "keyframe_rate_hz": 10.0,
+          "lambda_0": 25000.0,
+          "lambda_min_value": 50000.0,
+          "max_sonar_candidates": 8,
+          "mode": "excited",
+          "num_random_outliers": 1,
+          "num_visual_points": 8,
+          "p_bc_m": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "p_bm_m": [
+            0.0,
+            0.07,
+            0.0
+          ],
+          "p_bs_m": [
+            0.0,
+            -0.07,
+            0.0
+          ],
+          "psr_override": null,
+          "r_bc": [
+            [
+              1.0,
+              0.0,
+              0.0
+            ],
+            [
+              0.0,
+              1.0,
+              0.0
+            ],
+            [
+              0.0,
+              0.0,
+              1.0
+            ]
+          ],
+          "sigma_px": 1.0,
+          "sigma_tau_0_s": 0.0002813503106374071,
+          "sigma_vr_mps": 0.05,
+          "snr_out_db": 0.0,
+          "sonar_rate_hz": 6.25,
+          "startup_ramp_s": 0.4,
+          "startup_static_s": 0.4,
+          "switch_frame_idx": null,
+          "temp_assumed_c": 25.0,
+          "temp_true_c": 25.0,
+          "visual_outlier_fraction": 0.0,
+          "wall_psr": 25.0,
+          "white_wall": false
+        },
+        "snr_db": 0.0,
+        "swf": {
+          "cauchy_delta": 2.385,
+          "collocated_min_range_m": 0.6,
+          "fej_svd_eps": 1e-08,
+          "gating_chi2_threshold": 9.21,
+          "gauge_pos_sigma_m": 0.0001,
+          "gauge_yaw_sigma_rad": 0.0001,
+          "has_ambient_temp_sensor": true,
+          "huber_delta": 1.345,
+          "imu": {
+            "gravity_m_s2": 9.80665,
+            "imu_max_gap_s": 0.05,
+            "reprop_ba_thresh_m_s2": 0.5,
+            "reprop_bg_thresh_rad_s": 0.05,
+            "sigma_a_m_s2_sqrt_hz": 0.02,
+            "sigma_ba_m_s3_sqrt_hz": 0.002,
+            "sigma_bg_rad_s2_sqrt_hz": 0.0002,
+            "sigma_g_rad_s_sqrt_hz": 0.002
+          },
+          "init_min_translation_m": 0.05,
+          "init_normal_prior_sigma_rad": 0.4363323129985824,
+          "kappa_psr": 10.0,
+          "lambda_0": 25000.0,
+          "lambda_th": 2500.0,
+          "lm_damp_floor": 1e-06,
+          "lm_init_lambda": 0.001,
+          "lm_max_iters": 4,
+          "lm_step_tol": 1e-07,
+          "p_bc_m": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "p_bm_m": [
+            0.0,
+            0.07,
+            0.0
+          ],
+          "p_bs_m": [
+            0.0,
+            -0.07,
+            0.0
+          ],
+          "psr_min": 5.0,
+          "r_bc": [
+            [
+              1.0,
+              0.0,
+              0.0
+            ],
+            [
+              0.0,
+              1.0,
+              0.0
+            ],
+            [
+              0.0,
+              0.0,
+              1.0
+            ]
+          ],
+          "ray_normal_eps": 0.001,
+          "reset_chi2_dof": 5.0,
+          "reset_inlier_ratio": 0.4,
+          "reset_n_fail": 3,
+          "reset_sonar_jump_tol_m": 0.05,
+          "sigma_dt_prior_s": 0.05,
+          "sigma_px": 1.0,
+          "sigma_tau_0_s": 0.0002813503106374071,
+          "sigma_temp_c": 4.0,
+          "temp_default_c": 25.0,
+          "use_collocated_approx": false,
+          "v_doppler_gate_mps": 0.25,
+          "v_sign_deadzone_mps": 0.05,
+          "window_size": 10,
+          "z_min_m": 0.15
+        }
+      }
+    ],
+    "duration_s": 5.0,
+    "keyframe_rate_hz": 10.0,
+    "lm_max_iters": 4,
+    "n_trials": 100,
+    "num_visual_points": 8,
+    "room": {
+      "secondary_wall": "+x",
+      "target_wall": "+z",
+      "x_max_m": 3.0,
+      "x_min_m": -3.0,
+      "y_max_m": 2.5,
+      "y_min_m": -2.5,
+      "z_max_m": 2.0,
+      "z_min_m": -2.0
+    },
+    "room_bounds_m": {
+      "x": [
+        -3.0,
+        3.0
+      ],
+      "y": [
+        -2.5,
+        2.5
+      ],
+      "z": [
+        -2.0,
+        2.0
+      ]
+    },
+    "snr_db_list": [
+      0.0
+    ],
+    "startup_static_s": 0.4,
+    "t_gate_wide_s": 0.02424592293260211,
+    "workers": 1
+  },
+  "git_sha": "39749a1c2dbbebf086b22b3f4625d4463780bc81",
+  "numpy_version": "2.3.5",
+  "points": [
+    {
+      "crlb_d_m": 0.04873690756016485,
+      "eskf": {
+        "in_nees_95_bounds": true,
+        "mae_d_m": 0.00893321641499576,
+        "nees_ci95_high": 1.2956119718583659,
+        "nees_ci95_low": 0.7422192747492373,
+        "nees_mean": 0.8506627589828599,
+        "normal_angle_err_deg": 0.67929993968702,
+        "outlier_rate": 0.0,
+        "p95_d_m": 0.024365804818037195,
+        "rmse_d_m": 0.011559601773114561
+      },
+      "eskf_successes": 100,
+      "failures": {},
+      "n_trials": 100,
+      "sigma_tau_s": 0.0002813503106374071,
+      "snr_out_db": 0.0,
+      "swf": {
+        "in_nees_95_bounds": true,
+        "mae_d_m": 0.008513573957595366,
+        "nees_ci95_high": 1.2956119718583659,
+        "nees_ci95_low": 0.7422192747492373,
+        "nees_mean": 0.816479980767468,
+        "normal_angle_err_deg": 0.7539808670297901,
+        "outlier_rate": 0.0,
+        "p95_d_m": 0.02203911683580521,
+        "rmse_d_m": 0.011017942328901192
+      },
+      "swf_marginalizations": 3700,
+      "swf_resets": 0,
+      "swf_successes": 100,
+      "swf_trials_with_marginalization": 100,
+      "t_gate_gated_s": 0.001897627426902845,
+      "t_gate_wide_s": 0.02424592293260211,
+      "zzb_d_m": 0.06715904049049726,
+      "zzb_gated_d_m": 0.06715904049049726,
+      "zzb_wide_d_m": 0.8396772211523046
+    }
+  ],
+  "python_version": "3.12.16",
+  "scipy_version": "1.17.0",
+  "seed": 20261225,
+  "temperature_known": true
+}

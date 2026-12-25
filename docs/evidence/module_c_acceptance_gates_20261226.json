@@ -1,0 +1,449 @@
+{
+  "android_elf_log": "BLOCKED: file not found: android/app/build/outputs/apk/debug/app-debug.apk\n",
+  "android_plugin_resolution_log": "Starting a Gradle Daemon (subsequent builds will be faster)\n\nFAILURE: Build failed with an exception.\n\n* Where:\nBuild file '/workspace/scratch/cb69d7209181/dista-acceptance-fix/android/build.gradle.kts' line: 1\n\n* What went wrong:\nPlugin [id: 'com.android.application', version: '9.5.0', apply: false] was not found in any of the following sources:\n\n- Gradle Core Plugins (plugin is not in 'org.gradle' namespace)\n- Included Builds (No included builds contain this plugin)\n- Plugin Repositories (could not resolve plugin artifact 'com.android.application:com.android.application.gradle.plugin:9.5.0')\n  Searched in the following repositories:\n    Google\n    MavenRepo\n    Gradle Central Plugin Repository\n\n* Try:\n> Run with --stacktrace option to get the stack trace.\n> Run with --info or --debug option to get more log output.\n> Run with --scan to get full insights from a Build Scan (powered by Develocity).\n> Get more help at https://help.gradle.org.\n\nBUILD FAILED in 1m 2s\n",
+  "baseline_mc_equal_candidate_first_24_per_level": true,
+  "baseline_python": {
+    "final_git": {
+      "dirty": false,
+      "porcelain": "",
+      "sha": "981b87318c94b925d61d17a07d2641efbbd2c1d4"
+    },
+    "finished_at": "2026-12-25T21:04:50.491056+00:00",
+    "gates": [
+      {
+        "commands": [
+          {
+            "argv": [
+              "ruff",
+              "format",
+              "--check",
+              "--config",
+              "research/pyproject.toml",
+              "research"
+            ],
+            "duration_seconds": 0.129,
+            "exit_code": 0,
+            "log": "python-format_lint-1.log",
+            "status": "PASS"
+          },
+          {
+            "argv": [
+              "ruff",
+              "check",
+              "--config",
+              "research/pyproject.toml",
+              "research"
+            ],
+            "duration_seconds": 0.124,
+            "exit_code": 0,
+            "log": "python-format_lint-2.log",
+            "status": "PASS"
+          }
+        ],
+        "gate": "format_lint",
+        "stage": "python",
+        "status": "PASS",
+        "test_summary": null
+      },
+      {
+        "commands": [
+          {
+            "argv": [
+              "mypy",
+              "--config-file",
+              "research/pyproject.toml",
+              "research/src"
+            ],
+            "duration_seconds": 0.372,
+            "exit_code": 1,
+            "log": "python-typecheck-1.log",
+            "status": "FAIL"
+          }
+        ],
+        "gate": "typecheck",
+        "stage": "python",
+        "status": "FAIL",
+        "test_summary": null
+      },
+      {
+        "commands": [
+          {
+            "argv": [
+              "python3",
+              "-m",
+              "pytest",
+              "-c",
+              "research/pyproject.toml",
+              "research/tests",
+              "-q",
+              "--junitxml=harness/out/latest-pytest.xml"
+            ],
+            "duration_seconds": 28.2,
+            "exit_code": 1,
+            "log": "python-unit_test-1.log",
+            "status": "FAIL"
+          }
+        ],
+        "gate": "unit_test",
+        "stage": "python",
+        "status": "FAIL",
+        "test_summary": null
+      }
+    ],
+    "initial_git": {
+      "dirty": false,
+      "porcelain": "",
+      "sha": "981b87318c94b925d61d17a07d2641efbbd2c1d4"
+    },
+    "profile_sha256": "7d92053d55e99c8a62e9fabd88f396aaf7eca18c0e0ed9a744322df8cdcbf8a0",
+    "run_id": "20261225T210421Z-5f9770a4",
+    "schema_version": 2,
+    "started_at": "2026-12-25T21:04:21.652073+00:00",
+    "status": "FAIL",
+    "target": "python"
+  },
+  "candidate_android": {
+    "final_git": {
+      "dirty": false,
+      "porcelain": "",
+      "sha": "39749a1c2dbbebf086b22b3f4625d4463780bc81"
+    },
+    "finished_at": "2026-12-25T21:15:23.606462+00:00",
+    "gates": [
+      {
+        "commands": [
+          {
+            "argv": [
+              "./android/gradlew",
+              "-p",
+              "android",
+              ":app:assembleDebug"
+            ],
+            "duration_seconds": 63.407,
+            "exit_code": 1,
+            "log": "android-build-1.log",
+            "status": "FAIL"
+          }
+        ],
+        "gate": "build",
+        "stage": "android",
+        "status": "FAIL",
+        "test_summary": null
+      },
+      {
+        "commands": [
+          {
+            "argv": [
+              "./android/gradlew",
+              "-p",
+              "android",
+              ":app:lintDebug"
+            ],
+            "duration_seconds": 5.924,
+            "exit_code": 1,
+            "log": "android-android_lint-1.log",
+            "status": "FAIL"
+          }
+        ],
+        "gate": "android_lint",
+        "stage": "android",
+        "status": "FAIL",
+        "test_summary": null
+      },
+      {
+        "commands": [
+          {
+            "argv": [
+              "./android/gradlew",
+              "-p",
+              "android",
+              ":app:detekt",
+              ":app:ktlintCheck"
+            ],
+            "duration_seconds": 5.114,
+            "exit_code": 1,
+            "log": "android-kotlin_static-1.log",
+            "status": "FAIL"
+          }
+        ],
+        "gate": "kotlin_static",
+        "stage": "android",
+        "status": "FAIL",
+        "test_summary": null
+      },
+      {
+        "commands": [
+          {
+            "argv": [
+              "./android/gradlew",
+              "-p",
+              "android",
+              ":app:testDebugUnitTest",
+              "--rerun-tasks"
+            ],
+            "duration_seconds": 5.132,
+            "exit_code": 1,
+            "log": "android-jvm_test-1.log",
+            "status": "FAIL"
+          }
+        ],
+        "gate": "jvm_test",
+        "stage": "android",
+        "status": "FAIL",
+        "test_summary": null
+      },
+      {
+        "commands": [
+          {
+            "argv": [
+              ".agents/skills/dista-native-dsp-fusion/scripts/check_16kb_alignment.sh",
+              "android/app/build/outputs/apk/debug/app-debug.apk"
+            ],
+            "duration_seconds": 0.016,
+            "exit_code": 2,
+            "log": "android-elf_16kb-1.log",
+            "status": "FAIL"
+          }
+        ],
+        "gate": "elf_16kb",
+        "stage": "android",
+        "status": "FAIL",
+        "test_summary": null
+      },
+      {
+        "commands": [
+          {
+            "argv": [
+              "./android/gradlew",
+              "-p",
+              "android",
+              ":app:lintDebug"
+            ],
+            "duration_seconds": 4.505,
+            "exit_code": 1,
+            "log": "android-security-1.log",
+            "status": "FAIL"
+          }
+        ],
+        "gate": "security",
+        "stage": "android",
+        "status": "FAIL",
+        "test_summary": null
+      }
+    ],
+    "initial_git": {
+      "dirty": false,
+      "porcelain": "",
+      "sha": "39749a1c2dbbebf086b22b3f4625d4463780bc81"
+    },
+    "profile_sha256": "7d92053d55e99c8a62e9fabd88f396aaf7eca18c0e0ed9a744322df8cdcbf8a0",
+    "run_id": "20261225T211359Z-531c9638",
+    "schema_version": 2,
+    "started_at": "2026-12-25T21:13:59.477311+00:00",
+    "status": "FAIL",
+    "target": "android"
+  },
+  "candidate_clean_native": true,
+  "candidate_clean_python_android": true,
+  "candidate_native": {
+    "gates": [
+      {
+        "commands": [
+          {
+            "argv": [
+              "python3",
+              "harness/scripts/check_cpp_format.py",
+              "native-core",
+              "android/app/src/main/cpp"
+            ],
+            "duration_seconds": 1.07,
+            "exit_code": 0,
+            "log": "native_host-format-1.log",
+            "status": "PASS"
+          }
+        ],
+        "gate": "format",
+        "stage": "native_host",
+        "status": "PASS",
+        "test_summary": null
+      }
+    ],
+    "initial_git": {
+      "dirty": false,
+      "porcelain": "",
+      "sha": "39749a1c2dbbebf086b22b3f4625d4463780bc81"
+    },
+    "profile_sha256": "7d92053d55e99c8a62e9fabd88f396aaf7eca18c0e0ed9a744322df8cdcbf8a0",
+    "run_id": "20261225T210842Z-5507fe78",
+    "schema_version": 2,
+    "started_at": "2026-12-25T21:08:42.005746+00:00",
+    "status": "BLOCKED",
+    "target": "native_host"
+  },
+  "candidate_python": {
+    "final_git": {
+      "dirty": false,
+      "porcelain": "",
+      "sha": "39749a1c2dbbebf086b22b3f4625d4463780bc81"
+    },
+    "finished_at": "2026-12-25T21:07:56.415522+00:00",
+    "gates": [
+      {
+        "commands": [
+          {
+            "argv": [
+              "ruff",
+              "format",
+              "--check",
+              "--config",
+              "research/pyproject.toml",
+              "research"
+            ],
+            "duration_seconds": 0.016,
+            "exit_code": 0,
+            "log": "python-format_lint-1.log",
+            "status": "PASS"
+          },
+          {
+            "argv": [
+              "ruff",
+              "check",
+              "--config",
+              "research/pyproject.toml",
+              "research"
+            ],
+            "duration_seconds": 0.017,
+            "exit_code": 0,
+            "log": "python-format_lint-2.log",
+            "status": "PASS"
+          }
+        ],
+        "gate": "format_lint",
+        "stage": "python",
+        "status": "PASS",
+        "test_summary": null
+      },
+      {
+        "commands": [
+          {
+            "argv": [
+              "mypy",
+              "--config-file",
+              "research/pyproject.toml",
+              "research/src"
+            ],
+            "duration_seconds": 0.215,
+            "exit_code": 0,
+            "log": "python-typecheck-1.log",
+            "status": "PASS"
+          }
+        ],
+        "gate": "typecheck",
+        "stage": "python",
+        "status": "PASS",
+        "test_summary": null
+      },
+      {
+        "commands": [
+          {
+            "argv": [
+              "python3",
+              "-m",
+              "pytest",
+              "-c",
+              "research/pyproject.toml",
+              "research/tests",
+              "-q",
+              "--junitxml=harness/out/latest-pytest.xml"
+            ],
+            "duration_seconds": 25.89,
+            "exit_code": 0,
+            "log": "python-unit_test-1.log",
+            "status": "PASS"
+          }
+        ],
+        "gate": "unit_test",
+        "stage": "python",
+        "status": "PASS",
+        "test_summary": {
+          "errors": 0,
+          "executed": 97,
+          "failures": 0,
+          "files": [
+            "harness/out/latest-pytest.xml"
+          ],
+          "skipped": 0,
+          "tests": 97
+        }
+      }
+    ],
+    "initial_git": {
+      "dirty": false,
+      "porcelain": "",
+      "sha": "39749a1c2dbbebf086b22b3f4625d4463780bc81"
+    },
+    "profile_sha256": "7d92053d55e99c8a62e9fabd88f396aaf7eca18c0e0ed9a744322df8cdcbf8a0",
+    "run_id": "20261225T210730Z-03e7727c",
+    "schema_version": 2,
+    "started_at": "2026-12-25T21:07:30.248519+00:00",
+    "status": "PASS",
+    "target": "python"
+  },
+  "code_sha": "39749a1c2dbbebf086b22b3f4625d4463780bc81",
+  "doctor": "PYTHON OK: 3.12.16\nFOUND ruff: ruff 0.17.8\nFOUND mypy: mypy 2.5.0 (compiled: yes)\nFOUND pytest: pytest 9.2.0\nFOUND C++ compiler: g++ (Debian 14.2.0-19) 14.2.0\nFOUND cmake: cmake version 4.5.1\nFOUND ninja: 1.13.2.git.kitware.jobserver-pipe-1\nFOUND clang-format: 23.1.8\nFOUND clang-tidy: 23.1.8\nFOUND JDK: openjdk version \"21.0.13.1\" 2026-11-17\nFOUND SDK platforms;android-37.0\nFOUND SDK build-tools;36.0.0\nFOUND SDK ndk;29.0.14206865\nFOUND SDK cmake;3.31.6\nFOUND SDK platform-tools\nFOUND SDK cmake: cmake version 3.31.6\nFOUND SDK ninja: 1.12.1\nFOUND adb: Android Debug Bridge version 1.0.41\nFOUND Gradle Wrapper: 9.6.0\nCATALOG CHECK OK: android/gradle/libs.versions.toml matches pinned profile versions\nDOCTOR PASS\n",
+  "harness_selftests": "test_hooks_json_is_valid_and_scripts_exist (test_hooks.AntigravityCustomizationIntegrityTests.test_hooks_json_is_valid_and_scripts_exist) ... ok\ntest_rules_have_valid_antigravity_frontmatter (test_hooks.AntigravityCustomizationIntegrityTests.test_rules_have_valid_antigravity_frontmatter) ... ok\ntest_skills_have_valid_frontmatter (test_hooks.AntigravityCustomizationIntegrityTests.test_skills_have_valid_frontmatter) ... ok\ntest_clean_rt_file_has_zero_warnings (test_hooks.PostEditGuardTests.test_clean_rt_file_has_zero_warnings) ... ok\ntest_flags_android_include_in_native_core (test_hooks.PostEditGuardTests.test_flags_android_include_in_native_core) ... ok\ntest_flags_rt_violations_and_respects_comments_and_opt_out (test_hooks.PostEditGuardTests.test_flags_rt_violations_and_respects_comments_and_opt_out) ... ok\ntest_allows_safe_commands (test_hooks.PreCommandGuardTests.test_allows_safe_commands) ... ok\ntest_asks_on_branch_push_or_force_delete (test_hooks.PreCommandGuardTests.test_asks_on_branch_push_or_force_delete) ... ok\ntest_denies_destructive_git_and_merge (test_hooks.PreCommandGuardTests.test_denies_destructive_git_and_merge) ... ok\ntest_clean_pass (test_runner.RunnerExecutionAndReportTests.test_clean_pass) ... RUN python.format_lint [1]; log: harness/out/20261225T210728Z-7cadb81d/python-format_lint-1.log\nRUN python.typecheck [1]; log: harness/out/20261225T210728Z-7cadb81d/python-typecheck-1.log\nRUN python.unit_test [1]; log: harness/out/20261225T210728Z-7cadb81d/python-unit_test-1.log\nok\ntest_command_failure_fails (test_runner.RunnerExecutionAndReportTests.test_command_failure_fails) ... PASS: harness/out/20261225T210728Z-7cadb81d/result.json\nRUN python.format_lint [1]; log: harness/out/20261225T210728Z-6746232f/python-format_lint-1.log\nRUN python.typecheck [1]; log: harness/out/20261225T210728Z-6746232f/python-typecheck-1.log\nRUN python.unit_test [1]; log: harness/out/20261225T210728Z-6746232f/python-unit_test-1.log\nok\ntest_dirty_tree_blocks (test_runner.RunnerExecutionAndReportTests.test_dirty_tree_blocks) ... FAIL: harness/out/20261225T210728Z-6746232f/result.json\nRUN python.format_lint [1]; log: harness/out/20261225T210728Z-7cd845ca/python-format_lint-1.log\nRUN python.typecheck [1]; log: harness/out/20261225T210728Z-7cd845ca/python-typecheck-1.log\nRUN python.unit_test [1]; log: harness/out/20261225T210728Z-7cd845ca/python-unit_test-1.log\nok\ntest_gtest_json_passes_and_zero_blocks (test_runner.RunnerExecutionAndReportTests.test_gtest_json_passes_and_zero_blocks) ... BLOCKED: harness/out/20261225T210728Z-7cd845ca/result.json\nRUN native_host.format [1]; log: harness/out/20261225T210728Z-829d3919/native_host-format-1.log\nRUN native_host.host_test_asan [1]; log: harness/out/20261225T210728Z-829d3919/native_host-host_test_asan-1.log\nRUN native_host.static_analysis [1]; log: harness/out/20261225T210728Z-829d3919/native_host-static_analysis-1.log\nRUN native_host.math_equivalence [1]; log: harness/out/20261225T210728Z-829d3919/native_host-math_equivalence-1.log\nPASS: harness/out/20261225T210728Z-829d3919/result.json\nRUN native_host.format [1]; log: harness/out/20261225T210728Z-0ce7c9dc/native_host-format-1.log\nRUN native_host.host_test_asan [1]; log: harness/out/20261225T210728Z-0ce7c9dc/native_host-host_test_asan-1.log\nRUN native_host.static_analysis [1]; log: harness/out/20261225T210728Z-0ce7c9dc/native_host-static_analysis-1.log\nRUN native_host.math_equivalence [1]; log: harness/out/20261225T210728Z-0ce7c9dc/native_host-math_equivalence-1.log\nok\ntest_junit_xml_nonzero_passes (test_runner.RunnerExecutionAndReportTests.test_junit_xml_nonzero_passes) ... BLOCKED: harness/out/20261225T210728Z-0ce7c9dc/result.json\nRUN python.format_lint [1]; log: harness/out/20261225T210728Z-ba374522/python-format_lint-1.log\nRUN python.typecheck [1]; log: harness/out/20261225T210728Z-ba374522/python-typecheck-1.log\nRUN python.unit_test [1]; log: harness/out/20261225T210728Z-ba374522/python-unit_test-1.log\nok\ntest_junit_xml_unauthorized_skip_blocks (test_runner.RunnerExecutionAndReportTests.test_junit_xml_unauthorized_skip_blocks) ... PASS: harness/out/20261225T210728Z-ba374522/result.json\nRUN python.format_lint [1]; log: harness/out/20261225T210728Z-5ce05608/python-format_lint-1.log\nRUN python.typecheck [1]; log: harness/out/20261225T210728Z-5ce05608/python-typecheck-1.log\nRUN python.unit_test [1]; log: harness/out/20261225T210728Z-5ce05608/python-unit_test-1.log\nok\ntest_junit_xml_zero_tests_blocks (test_runner.RunnerExecutionAndReportTests.test_junit_xml_zero_tests_blocks) ... BLOCKED: harness/out/20261225T210728Z-5ce05608/result.json\nRUN python.format_lint [1]; log: harness/out/20261225T210728Z-445b16d1/python-format_lint-1.log\nRUN python.typecheck [1]; log: harness/out/20261225T210728Z-445b16d1/python-typecheck-1.log\nRUN python.unit_test [1]; log: harness/out/20261225T210728Z-445b16d1/python-unit_test-1.log\nok\ntest_stale_report_rejected (test_runner.RunnerExecutionAndReportTests.test_stale_report_rejected) ... BLOCKED: harness/out/20261225T210728Z-445b16d1/result.json\nRUN python.format_lint [1]; log: harness/out/20261225T210729Z-40a4f1ec/python-format_lint-1.log\nRUN python.typecheck [1]; log: harness/out/20261225T210729Z-40a4f1ec/python-typecheck-1.log\nRUN python.unit_test [1]; log: harness/out/20261225T210729Z-40a4f1ec/python-unit_test-1.log\nok\ntest_timeout_blocks (test_runner.RunnerExecutionAndReportTests.test_timeout_blocks) ... BLOCKED: harness/out/20261225T210729Z-40a4f1ec/result.json\nRUN python.format_lint [1]; log: harness/out/20261225T210729Z-a0878a36/python-format_lint-1.log\nRUN python.typecheck [1]; log: harness/out/20261225T210729Z-a0878a36/python-typecheck-1.log\nRUN python.unit_test [1]; log: harness/out/20261225T210729Z-a0878a36/python-unit_test-1.log\nok\ntest_disabled_stage_blocks (test_runner.RunnerValidationTests.test_disabled_stage_blocks) ... ok\ntest_rejects_min_sdk_below_28 (test_runner.RunnerValidationTests.test_rejects_min_sdk_below_28) ... ok\ntest_rejects_missing_arm64 (test_runner.RunnerValidationTests.test_rejects_missing_arm64) ... ok\ntest_rejects_missing_required_gate_when_enabled (test_runner.RunnerValidationTests.test_rejects_missing_required_gate_when_enabled) ... ok\ntest_rejects_noop_command (test_runner.RunnerValidationTests.test_rejects_noop_command) ... ok\ntest_rejects_old_schema (test_runner.RunnerValidationTests.test_rejects_old_schema) ... ok\ntest_rejects_shell_string (test_runner.RunnerValidationTests.test_rejects_shell_string) ... ok\ntest_sdk_packages_uses_platform_package (test_runner.RunnerValidationTests.test_sdk_packages_uses_platform_package) ... ok\ntest_valid_profile (test_runner.RunnerValidationTests.test_valid_profile) ... ok\n\n----------------------------------------------------------------------\nRan 27 tests in 2.082s\n\nOK\nBLOCKED: harness/out/20261225T210729Z-a0878a36/result.json\n",
+  "independent_java_maven_probe": "java.net.SocketTimeoutException: Read timed out\n\tat java.base/sun.nio.ch.NioSocketImpl.timedRead(NioSocketImpl.java:278)\n\tat java.base/sun.nio.ch.NioSocketImpl.implRead(NioSocketImpl.java:304)\n\tat java.base/sun.nio.ch.NioSocketImpl.read(NioSocketImpl.java:346)\n\tat java.base/sun.nio.ch.NioSocketImpl$1.read(NioSocketImpl.java:796)\n\tat java.base/java.net.Socket$SocketInputStream.read(Socket.java:1099)\n\tat java.base/java.io.BufferedInputStream.fill(BufferedInputStream.java:291)\n\tat java.base/java.io.BufferedInputStream.read1(BufferedInputStream.java:347)\n\tat java.base/java.io.BufferedInputStream.implRead(BufferedInputStream.java:420)\n\tat java.base/java.io.BufferedInputStream.read(BufferedInputStream.java:399)\n\tat java.base/sun.net.www.http.HttpClient.parseHTTPHeader(HttpClient.java:835)\n\tat java.base/sun.net.www.http.HttpClient.parseHTTP(HttpClient.java:767)\n\tat java.base/sun.net.www.protocol.http.HttpURLConnection.doTunneling0(HttpURLConnection.java:2233)\n\tat java.base/sun.net.www.protocol.http.HttpURLConnection.doTunneling(HttpURLConnection.java:2197)\n\tat java.base/sun.net.www.protocol.https.AbstractDelegateHttpsURLConnection.connect(AbstractDelegateHttpsURLConnection.java:187)\n\tat java.base/sun.net.www.protocol.http.HttpURLConnection.getInputStream0(HttpURLConnection.java:1707)\n\tat java.base/sun.net.www.protocol.http.HttpURLConnection.getInputStream(HttpURLConnection.java:1632)\n\tat java.base/java.net.HttpURLConnection.getResponseCode(HttpURLConnection.java:531)\n\tat java.base/sun.net.www.protocol.https.HttpsURLConnectionImpl.getResponseCode(HttpsURLConnectionImpl.java:307)\n\tat DistaUrlCheck.main(DistaUrlCheck.java:8)\n\tat java.base/jdk.internal.reflect.DirectMethodHandleAccessor.invoke(DirectMethodHandleAccessor.java:103)\n\tat java.base/java.lang.reflect.Method.invoke(Method.java:580)\n\tat jdk.compiler/com.sun.tools.javac.launcher.Main.execute(Main.java:484)\n\tat jdk.compiler/com.sun.tools.javac.launcher.Main.run(Main.java:208)\n\tat jdk.compiler/com.sun.tools.javac.launcher.Main.main(Main.java:135)\n",
+  "native_build_log_tail": [
+    "[23/44] Linking CXX static library lib/libgtest.a",
+    "[24/44] Building CXX object _deps/googletest-build/googletest/CMakeFiles/gtest_main.dir/src/gtest_main.cc.o",
+    "[25/44] Linking CXX static library libdista_core.a",
+    "[26/44] Building CXX object _deps/pffft-build/CMakeFiles/PFDSP.dir/src/pf_mixer.cpp.o",
+    "[27/44] Building CXX object _deps/pffft-build/CMakeFiles/PFDSP.dir/src/pf_carrier.cpp.o",
+    "[28/44] Building CXX object _deps/pffft-build/CMakeFiles/PFDSP.dir/src/pf_cic.cpp.o",
+    "[29/44] Building CXX object _deps/pffft-build/CMakeFiles/PFDSP.dir/src/pfdsp_variant_x86v3_mixer.cpp.o",
+    "[30/44] Building CXX object _deps/pffft-build/CMakeFiles/PFDSP.dir/src/pfdsp_variant_x86v3_carrier.cpp.o",
+    "[31/44] Building CXX object _deps/pffft-build/CMakeFiles/PFDSP.dir/src/pfdsp_dispatch.cpp.o",
+    "[32/44] Building CXX object _deps/pffft-build/CMakeFiles/PFDSP.dir/src/pfdsp_dispatch_mixer.cpp.o",
+    "[33/44] Building CXX object _deps/pffft-build/CMakeFiles/PFDSP.dir/src/pfdsp_dispatch_carrier.cpp.o",
+    "[34/44] Building C object _deps/pffft-build/CMakeFiles/PFFASTCONV.dir/src/pffastconv.c.o"
+  ],
+  "native_official_logs_tail": {
+    "native_host-format-1.log": [
+      "FORMAT OK: 40 C/C++ file(s) clean"
+    ],
+    "native_host-host_test_asan-1.log": [
+      "-- TARGET_CXX_ARCH not set for target PFDSP, using default",
+      "-- TARGET_CXX_EXTRA not set for target PFDSP, using default",
+      "-- Runtime SIMD dispatch for PFDSP: x86-64 + x86-64-v3 (mixer, carrier; x86-64-v3: -march=x86-64-v3)",
+      "CMake Warning (deprecated) at build-asan/_deps/eigen-src/CMakeLists.txt:29 (cmake_policy):",
+      "  The OLD behavior for policy CMP0146 will be removed from a future version",
+      "  of CMake.",
+      "",
+      "  The cmake-policies(7) manual explains that the OLD behaviors of all",
+      "  policies are deprecated and that a policy should be set to OLD only under",
+      "  specific short-term circumstances.  Projects should be ported to the NEW",
+      "  behavior and not rely on setting a policy to OLD.",
+      "This warning is for project developers.  Use -Wno-author or -Wno-deprecated",
+      "to suppress it.",
+      "",
+      "-- ",
+      "-- Configured Eigen 5.0.1-dev",
+      "-- ",
+      "-- Configuring done (0.5s)",
+      "-- Generating done (0.0s)",
+      "-- Build files have been written to: /workspace/scratch/cb69d7209181/dista/native-core/build-asan"
+    ]
+  },
+  "native_pinned_dependencies": {
+    "eigen-src": "bc3b39870ecb690a623a3f49149a358b95c5781d",
+    "googletest-src": "063de7e9578f82b369302001269680b4b1553359",
+    "pffft-src": "c136dfb36314058c8e2fcbca5cd5a113b083ea26"
+  },
+  "official_maven_poms_fetched": [
+    "com.android.application.gradle.plugin:9.5.0",
+    "com.android.tools.build:gradle:9.5.0"
+  ],
+  "snapshot_date": "2026-12-26T04:25:33.911269+07:00",
+  "trivial_sanitizer_probe_log": "==5==LeakSanitizer has encountered a fatal error.\n==5==HINT: For debugging, try setting environment variable LSAN_OPTIONS=verbosity=1:log_threads=1\n==5==HINT: LeakSanitizer does not work under ptrace (strace, gdb, etc)\nexit_code=1\n",
+  "trivial_sanitizer_probe_source": "int main() { return 0; }\n"
+}

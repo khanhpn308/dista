@@ -1,17 +1,22 @@
 {
   "by_snr": {
-    "-5": 43,
-    "0": 42,
-    "5": 42,
-    "10": 43,
-    "15": 43,
-    "20": 41,
-    "25": 40
+    "-5": 100,
+    "0": 100,
+    "10": 100,
+    "15": 100,
+    "20": 100,
+    "25": 100,
+    "5": 100
   },
-  "eskf_success": 294,
-  "failed": 0,
-  "marginalizations": 10878,
-  "resets": 0,
-  "swf_success": 294,
-  "trials_recorded": 294
+  "code_sha": "39749a1c2dbbebf086b22b3f4625d4463780bc81",
+  "eskf_success": 700,
+  "failures_by_snr": {},
+  "marginalizations": 25896,
+  "nees_gates_pass": 14,
+  "nees_gates_total": 14,
+  "resets": 1,
+  "statistical_gate": "PASS",
+  "swf_success": 700,
+  "trials_recorded": 700,
+  "trials_with_marginalization": 700
 }
