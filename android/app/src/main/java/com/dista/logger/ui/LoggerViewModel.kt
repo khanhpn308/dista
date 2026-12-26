@@ -1,12 +1,14 @@
 package com.dista.logger.ui
 
 import android.app.Application
+import android.os.SystemClock
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.dista.logger.platform.audio.AudioRouteOption
 import com.dista.logger.platform.audio.NativeAudioLogger
 import com.dista.logger.platform.session.AudioCaptureConfig
 import com.dista.logger.platform.session.LoggerMode
+import com.dista.logger.platform.session.MeasurementResult
 import com.dista.logger.platform.session.SessionCoordinator
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.asCoroutineDispatcher
@@ -21,6 +23,10 @@ import java.util.concurrent.Executors
 
 data class LoggerUiState(
     val mode: LoggerMode = LoggerMode.SONAR_UP_DOWN,
+    val measurementMode: Boolean = true,
+    val isProcessing: Boolean = false,
+    val progress: Float = 0f,
+    val measurement: MeasurementResult? = null,
     val isRecording: Boolean = false,
     val hasPermissions: Boolean = false,
     val supportsUnprocessed: Boolean = false,
@@ -59,25 +65,34 @@ class LoggerViewModel(
         mutableState.update { it.copy(hasPermissions = coordinator.hasRequiredPermissions()) }
     }
 
+    fun selectMeasurementMode(measure: Boolean) {
+        if (!mutableState.value.isRecording && !mutableState.value.isProcessing) {
+            mutableState.update {
+                it.copy(measurementMode = measure, mode = LoggerMode.SONAR_UP_DOWN, measurement = null, progress = 0f)
+            }
+        }
+    }
+
     fun selectMode(mode: LoggerMode) {
-        if (!mutableState.value.isRecording) {
+        if (!mutableState.value.isRecording && !mutableState.value.isProcessing) {
             mutableState.update { it.copy(mode = mode) }
         }
     }
 
     fun selectOutputRoute(deviceId: Int) {
-        if (!mutableState.value.isRecording) {
+        if (!mutableState.value.isRecording && !mutableState.value.isProcessing) {
             mutableState.update { it.copy(selectedOutputId = deviceId) }
         }
     }
 
     fun selectInputRoute(deviceId: Int) {
-        if (!mutableState.value.isRecording) {
+        if (!mutableState.value.isRecording && !mutableState.value.isProcessing) {
             mutableState.update { it.copy(selectedInputId = deviceId) }
         }
     }
 
     fun toggleRecording() {
+        if (mutableState.value.isProcessing) return
         if (mutableState.value.isRecording) {
             stopRecording()
         } else {
@@ -89,16 +104,18 @@ class LoggerViewModel(
         val current = mutableState.value
         val config =
             AudioCaptureConfig(
-                mode = current.mode,
+                mode = if (current.measurementMode) LoggerMode.SONAR_UP_DOWN else current.mode,
                 inputDeviceId = current.selectedInputId,
                 outputDeviceId = current.selectedOutputId,
             )
+        mutableState.update { it.copy(isProcessing = true, measurement = null, progress = 0f) }
         viewModelScope.launch(sessionDispatcher) {
-            val started = coordinator.startSession(config)
+            val started = coordinator.startSession(config, current.measurementMode)
             val snap = coordinator.snapshot()
             mutableState.update {
                 it.copy(
                     isRecording = started && snap.isRecording,
+                    isProcessing = false,
                     hasPermissions = coordinator.hasRequiredPermissions(),
                     sessionDirPath = snap.sessionDirPath,
                     audioStatusJson = snap.audioStatusJson,
@@ -112,14 +129,20 @@ class LoggerViewModel(
     }
 
     private fun stopRecording() {
+        val measure = mutableState.value.measurementMode
+        mutableState.update { it.copy(isProcessing = true, isRecording = false) }
         pollJob?.cancel()
         pollJob = null
         viewModelScope.launch(sessionDispatcher) {
             coordinator.stopSession()
+            val result = if (measure) coordinator.finishMeasurement() else null
             val snap = coordinator.snapshot()
             mutableState.update {
                 it.copy(
                     isRecording = false,
+                    isProcessing = false,
+                    measurement = result,
+                    progress = if (result != null) 1f else 0f,
                     sessionDirPath = snap.sessionDirPath,
                     audioStatusJson = snap.audioStatusJson,
                     cameraFrames = snap.cameraFrames,
@@ -134,11 +157,16 @@ class LoggerViewModel(
         pollJob?.cancel()
         pollJob =
             viewModelScope.launch(sessionDispatcher) {
+                val startedAt = SystemClock.elapsedRealtime()
                 while (isActive) {
                     val snap = coordinator.snapshot()
+                    val elapsed = SystemClock.elapsedRealtime() - startedAt
+                    val measure = mutableState.value.measurementMode
                     mutableState.update {
                         it.copy(
                             isRecording = snap.isRecording,
+                            progress =
+                                if (measure) (elapsed.toFloat() / MEASURE_DURATION_MS).coerceIn(0f, 1f) else 0f,
                             sessionDirPath = snap.sessionDirPath,
                             audioStatusJson = snap.audioStatusJson,
                             cameraFrames = snap.cameraFrames,
@@ -146,7 +174,8 @@ class LoggerViewModel(
                             errorMessage = snap.lastError,
                         )
                     }
-                    if (!snap.isRecording) {
+                    if (!snap.isRecording || (measure && elapsed >= MEASURE_DURATION_MS)) {
+                        if (measure) stopRecording()
                         break
                     }
                     delay(POLL_INTERVAL_MS)
@@ -167,5 +196,6 @@ class LoggerViewModel(
 
     companion object {
         private const val POLL_INTERVAL_MS = 250L
+        private const val MEASURE_DURATION_MS = 6_000L
     }
 }

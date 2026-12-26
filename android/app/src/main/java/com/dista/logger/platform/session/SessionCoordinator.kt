@@ -36,6 +36,9 @@ class SessionCoordinator(
     private val imuLogger = ImuLogger(context)
 
     private var activeSessionDir: File? = null
+    private var activeMetadata: SessionMetadata? = null
+    private var measurementSession = false
+    private val measurement = NativeSessionMeasurement()
     private var recording = false
     private var lastError: String? = null
 
@@ -49,12 +52,15 @@ class SessionCoordinator(
         return hasAudio && hasCamera
     }
 
-    fun startSession(audioConfig: AudioCaptureConfig): Boolean =
+    fun startSession(
+        audioConfig: AudioCaptureConfig,
+        measure: Boolean = false,
+    ): Boolean =
         synchronized(lifecycleLock) {
             val precheckError = validateStartPreconditions(audioConfig)
             val sessionDir =
                 if (precheckError == null) {
-                    prepareSessionDir(audioConfig)
+                    prepareSessionDir(audioConfig, measure)
                 } else {
                     lastError = precheckError
                     null
@@ -67,6 +73,7 @@ class SessionCoordinator(
                 }
             if (started) {
                 activeSessionDir = sessionDir
+                measurementSession = measure
                 recording = true
                 lastError = null
             }
@@ -82,6 +89,35 @@ class SessionCoordinator(
             recording = false
         }
     }
+
+    fun finishMeasurement(): MeasurementResult =
+        synchronized(lifecycleLock) {
+            val directory = activeSessionDir
+            val metadata = activeMetadata
+            if (recording || !measurementSession || directory == null || metadata == null) {
+                MeasurementResult(MeasurementStatus.INVALID_CAPTURE)
+            } else {
+                measurementSession = false
+                val result =
+                    try {
+                        measurement.measure(directory, metadata)
+                    } catch (ex: IOException) {
+                        Log.w(TAG, "Unable to read capture", ex)
+                        MeasurementResult(MeasurementStatus.INVALID_CAPTURE)
+                    }
+                if (!writeMetadata(File(directory, "measurement_result.json"), result.toJson())) {
+                    result.copy(storageWarning = "Unable to save result; raw capture retained")
+                } else {
+                    val rawFiles = listOf("audio_rx.wav", "camera_luma.bin")
+                    val removed =
+                        rawFiles.map { name ->
+                            val raw = File(directory, name)
+                            !raw.exists() || raw.delete()
+                        }.all { it }
+                    if (removed) result else result.copy(storageWarning = "Unable to delete some raw capture files")
+                }
+            }
+        }
 
     fun snapshot(): CoordinatorSnapshot =
         synchronized(lifecycleLock) {
@@ -116,9 +152,17 @@ class SessionCoordinator(
         imuLogger.stop()
     }
 
-    private fun prepareSessionDir(audioConfig: AudioCaptureConfig): File? {
+    private fun prepareSessionDir(
+        audioConfig: AudioCaptureConfig,
+        measure: Boolean,
+    ): File? {
         val sessionId = buildSessionId(audioConfig.mode)
-        val rootDir = context.getExternalFilesDir("sessions") ?: File(context.filesDir, "sessions")
+        val rootDir =
+            if (measure) {
+                File(context.filesDir, "measurements")
+            } else {
+                context.getExternalFilesDir("sessions") ?: File(context.filesDir, "sessions")
+            }
         val sessionDir = File(rootDir, sessionId)
         if (!sessionDir.mkdirs()) {
             lastError = "Unable to create session directory"
@@ -140,6 +184,7 @@ class SessionCoordinator(
             stopAllSensorsLocked()
             return false
         }
+        activeMetadata = metadata
         return true
     }
 

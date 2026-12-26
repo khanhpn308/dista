@@ -15,6 +15,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.dista.logger.ui.LoggerScreen
+import com.dista.logger.ui.LoggerScreenActions
 import com.dista.logger.ui.LoggerViewModel
 
 class MainActivity : ComponentActivity() {
@@ -38,23 +39,27 @@ class MainActivity : ComponentActivity() {
             MaterialTheme {
                 LoggerScreen(
                     state = state,
-                    onRequestPermissions = {
-                        permissionLauncher.launch(
-                            arrayOf(Manifest.permission.RECORD_AUDIO, Manifest.permission.CAMERA),
-                        )
-                    },
-                    onOpenSettings = {
-                        val intent =
-                            Intent(
-                                Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
-                                Uri.fromParts("package", packageName, null),
-                            )
-                        startActivity(intent)
-                    },
-                    onSelectMode = viewModel::selectMode,
-                    onSelectOutput = viewModel::selectOutputRoute,
-                    onSelectInput = viewModel::selectInputRoute,
-                    onToggleRecording = viewModel::toggleRecording,
+                    actions =
+                        LoggerScreenActions(
+                            onRequestPermissions = {
+                                permissionLauncher.launch(
+                                    arrayOf(Manifest.permission.RECORD_AUDIO, Manifest.permission.CAMERA),
+                                )
+                            },
+                            onOpenSettings = {
+                                val intent =
+                                    Intent(
+                                        Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                                        Uri.fromParts("package", packageName, null),
+                                    )
+                                startActivity(intent)
+                            },
+                            onSelectMode = viewModel::selectMode,
+                            onSelectMeasurementMode = viewModel::selectMeasurementMode,
+                            onSelectOutput = viewModel::selectOutputRoute,
+                            onSelectInput = viewModel::selectInputRoute,
+                            onToggleRecording = viewModel::toggleRecording,
+                        ),
                 )
             }
         }

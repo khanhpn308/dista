@@ -10,6 +10,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
@@ -20,16 +21,23 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.dista.logger.platform.audio.AudioRouteOption
 import com.dista.logger.platform.session.LoggerMode
+import com.dista.logger.platform.session.MeasurementStatus
+import java.util.Locale
+
+data class LoggerScreenActions(
+    val onRequestPermissions: () -> Unit,
+    val onOpenSettings: () -> Unit,
+    val onSelectMode: (LoggerMode) -> Unit,
+    val onSelectMeasurementMode: (Boolean) -> Unit,
+    val onSelectOutput: (Int) -> Unit,
+    val onSelectInput: (Int) -> Unit,
+    val onToggleRecording: () -> Unit,
+)
 
 @Composable
 fun LoggerScreen(
     state: LoggerUiState,
-    onRequestPermissions: () -> Unit,
-    onOpenSettings: () -> Unit,
-    onSelectMode: (LoggerMode) -> Unit,
-    onSelectOutput: (Int) -> Unit,
-    onSelectInput: (Int) -> Unit,
-    onToggleRecording: () -> Unit,
+    actions: LoggerScreenActions,
 ) {
     Column(
         modifier =
@@ -39,55 +47,123 @@ fun LoggerScreen(
                 .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Text("Dista Module D Logger", style = MaterialTheme.typography.headlineSmall)
+        Text("Dista", style = MaterialTheme.typography.headlineLarge)
         Text(
-            text = "48 kHz UNPROCESSED Oboe • Camera2 YUV_420_888 • IMU (CLOCK_BOOTTIME)",
-            style = MaterialTheme.typography.bodySmall,
+            text = if (state.measurementMode) "Đo khoảng cách • Module C + D" else "Logger cảm biến",
+            style = MaterialTheme.typography.bodyMedium,
         )
+        MeasurementModeToggle(state, actions.onSelectMeasurementMode)
 
         CapabilityCard(state = state)
 
         if (!state.hasPermissions) {
             PermissionCard(
-                onRequestPermissions = onRequestPermissions,
-                onOpenSettings = onOpenSettings,
+                onRequestPermissions = actions.onRequestPermissions,
+                onOpenSettings = actions.onOpenSettings,
             )
         }
 
-        ModeSelectorCard(
-            selectedMode = state.mode,
-            enabled = !state.isRecording,
-            onSelectMode = onSelectMode,
-        )
+        if (state.measurementMode) {
+            MeasurementCard(state)
+        } else {
+            ModeSelectorCard(
+                selectedMode = state.mode,
+                enabled = !state.isRecording && !state.isProcessing,
+                onSelectMode = actions.onSelectMode,
+            )
+        }
 
         RouteSelectorCard(
             title = "Speaker Output Route",
             routes = state.outputRoutes,
             selectedId = state.selectedOutputId,
-            enabled = !state.isRecording,
-            onSelect = onSelectOutput,
+            enabled = !state.isRecording && !state.isProcessing,
+            onSelect = actions.onSelectOutput,
         )
 
         RouteSelectorCard(
             title = "Microphone Input Route",
             routes = state.inputRoutes,
             selectedId = state.selectedInputId,
-            enabled = !state.isRecording,
-            onSelect = onSelectInput,
+            enabled = !state.isRecording && !state.isProcessing,
+            onSelect = actions.onSelectInput,
         )
 
-        Button(
-            onClick = onToggleRecording,
-            enabled = state.hasPermissions,
-            modifier =
-                Modifier
-                    .fillMaxWidth()
-                    .semantics { contentDescription = if (state.isRecording) "Stop logging" else "Start logging" },
-        ) {
-            Text(if (state.isRecording) "STOP RECORDING" else "START RECORDING")
-        }
+        SessionButton(state, actions.onToggleRecording)
 
-        StatusCard(state = state)
+        if (!state.measurementMode) StatusCard(state = state) else state.errorMessage?.let { Text(it) }
+    }
+}
+
+@Composable
+private fun MeasurementModeToggle(state: LoggerUiState, onSelectMeasurementMode: (Boolean) -> Unit) {
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        OutlinedButton(
+            onClick = { onSelectMeasurementMode(true) },
+            enabled = !state.isRecording && !state.isProcessing && !state.measurementMode,
+        ) { Text("Đo khoảng cách") }
+        OutlinedButton(
+            onClick = { onSelectMeasurementMode(false) },
+            enabled = !state.isRecording && !state.isProcessing && state.measurementMode,
+        ) { Text("Logger") }
+    }
+}
+
+@Composable
+private fun SessionButton(state: LoggerUiState, onToggleRecording: () -> Unit) {
+    Button(
+        onClick = onToggleRecording,
+        enabled = state.hasPermissions && !state.isProcessing,
+        modifier =
+            Modifier
+                .fillMaxWidth()
+                .semantics { contentDescription = if (state.isRecording) "Stop logging" else "Start logging" },
+    ) {
+        Text(
+            when {
+                state.isProcessing -> "ĐANG XỬ LÝ"
+                state.measurementMode && state.isRecording -> "DỪNG VÀ TÍNH KẾT QUẢ"
+                state.measurementMode -> "BẮT ĐẦU ĐO"
+                state.isRecording -> "STOP RECORDING"
+                else -> "START RECORDING"
+            },
+        )
+    }
+}
+
+@Composable
+private fun MeasurementCard(state: LoggerUiState) {
+    Card(modifier = Modifier.fillMaxWidth()) {
+        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            val result = state.measurement
+            val distance = result?.distanceM
+            Text("Khoảng cách tới tường", style = MaterialTheme.typography.titleMedium)
+            Text(
+                if (distance == null) "— m" else String.format(Locale.US, "%.3f m", distance),
+                style = MaterialTheme.typography.displayMedium,
+            )
+            if (state.isRecording) {
+                LinearProgressIndicator(progress = { state.progress }, modifier = Modifier.fillMaxWidth())
+                Text("Giữ yên 1 giây đầu, sau đó giữ hướng máy về tường.")
+            } else if (state.isProcessing) {
+                Text("Đang xử lý sonar, camera, IMU và hợp nhất Module C…")
+            } else if (result != null) {
+                val color =
+                    if (result.status == MeasurementStatus.OK) {
+                        MaterialTheme.colorScheme.primary
+                    } else {
+                        MaterialTheme.colorScheme.error
+                    }
+                Text(result.status.message, color = color)
+                result.sigmaM?.let { Text(String.format(Locale.US, "Độ lệch chuẩn: %.3f m", it)) }
+                Text("Echo chấp nhận: ${result.acousticUpdates} | IMU: ${result.imuUpdates}")
+                Text("Keyframe: ${result.keyframes} | Quan sát ảnh: ${result.visualObservations}")
+                result.storageWarning?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+            } else {
+                Text("Hướng máy thẳng vào tường, giữ yên khi bắt đầu. Tự đo trong 6 giây.")
+            }
+            Text("Kết quả thực nghiệm sau khi xử lý, chưa hiệu chuẩn riêng thiết bị.")
+        }
     }
 }
 

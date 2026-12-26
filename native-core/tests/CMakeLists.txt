@@ -8,7 +8,7 @@ FetchContent_Declare(
 set(gtest_force_shared_crt ON CACHE BOOL "" FORCE)
 FetchContent_MakeAvailable(googletest)
 
-add_executable(dista_core_tests core_tests.cpp)
+add_executable(dista_core_tests core_tests.cpp session_measurement_test.cpp)
 target_link_libraries(dista_core_tests PRIVATE dista_core GTest::gtest_main)
 target_compile_options(dista_core_tests PRIVATE -Wall -Wextra -Wpedantic)
 add_test(NAME dista_core_tests COMMAND dista_core_tests)

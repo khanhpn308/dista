@@ -12,6 +12,7 @@ add_library(dista_logger_jni SHARED
   audio/sonar_dsp_worker.cpp
   jni/native_audio_jni.cpp
   jni/native_vio_jni.cpp
+  jni/session_measurement_jni.cpp
   vio/vio_frontend_worker.cpp
 )
 

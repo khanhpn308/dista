@@ -568,7 +568,8 @@ void OboeSonarLogger::RunIoLoop(int anchors_fd, int tx_meta_fd, int sample_rate_
   ScopedFd tx_guard(tx_meta_fd);
 
   constexpr const char* kAnchorHeader =
-      "frame_idx,t_boottime_ns,xruns_in,xruns_out,clipped,dropped_samples,ts_source\n";
+      "frame_idx,t_boottime_ns,xruns_in,xruns_out,clipped,dropped_samples,ts_source,software_frame_"
+      "idx\n";
   constexpr const char* kTxHeader = "chirp_id,start_frame_idx,t_boottime_ns,mode\n";
   static_cast<void>(WriteAllFd(anchors_guard.Get(), kAnchorHeader, std::strlen(kAnchorHeader)));
   static_cast<void>(WriteAllFd(tx_guard.Get(), kTxHeader, std::strlen(kTxHeader)));
@@ -619,12 +620,12 @@ void OboeSonarLogger::RunIoLoop(int anchors_fd, int tx_meta_fd, int sample_rate_
           anchor_sw_frame_idx = a.software_frame_idx;
           hw_anchor_boottime_ns = a.boottime_ns;
         }
-        const int len =
-            std::snprintf(line_buf.data(), line_buf.size(), "%lld,%lld,%d,%d,%u,%llu,%s\n",
-                          static_cast<long long>(a.frame_idx),
-                          static_cast<long long>(a.boottime_ns), static_cast<int>(a.xruns_in),
-                          static_cast<int>(a.xruns_out), static_cast<unsigned>(a.clipped),
-                          static_cast<unsigned long long>(a.dropped_samples), a.ts_source);
+        const int len = std::snprintf(
+            line_buf.data(), line_buf.size(), "%lld,%lld,%d,%d,%u,%llu,%s,%lld\n",
+            static_cast<long long>(a.frame_idx), static_cast<long long>(a.boottime_ns),
+            static_cast<int>(a.xruns_in), static_cast<int>(a.xruns_out),
+            static_cast<unsigned>(a.clipped), static_cast<unsigned long long>(a.dropped_samples),
+            a.ts_source, static_cast<long long>(a.software_frame_idx));
         if (len > 0 && static_cast<std::size_t>(len) < line_buf.size()) {
           static_cast<void>(
               WriteAllFd(anchors_guard.Get(), line_buf.data(), static_cast<std::size_t>(len)));

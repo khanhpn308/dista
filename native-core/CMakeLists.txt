@@ -55,6 +55,7 @@ add_library(dista_core STATIC
   src/swf/swf_factors.cpp
   src/swf/swf_backend.cpp
   src/swf/adaptive_eskf.cpp
+  src/measurement/session_measurement.cpp
 )
 
 target_include_directories(dista_core
