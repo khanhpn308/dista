@@ -1,5 +1,7 @@
 # Dista C + D device experiment
 
+**Latest verdict (2026-12-26): exploratory physical measurement FAIL and six-second latency FAIL.** Run #8 attempt 2 passed automated CI, not physical measurement acceptance. The single near-reference 0.5 m observation was superseded as accuracy evidence by three stationary failures at 1–2 m. See [latest trials](#owner-device-trials--physical-measurement-fail-2026-12-26); earlier sections retain historical evidence.
+
 ## Run #6 — 2026-12-26
 
 **CI FAIL.** [Run #6](https://github.com/khanhpn308/dista/actions/runs/51929747939), job `160555830326`, attempt 1, finished at 17:02:13 ICT. The initial and final trees in [result.json](evidence/module_cd_run_51929747939_result.json) were clean at `f1d9bc5265e84606cdba619f4e10e3e29b8722ee` on `feat/module-c-swf-backend`. The [evidence ZIP](https://github.com/khanhpn308/dista/actions/runs/51929747939/artifacts/17904999534) independently hashed to `d261d719246bcd0d9f0c56f0e4d5d2a3888590fb63db9b6b111f106f0c29c5f9`, matching the job log and artifact metadata.
@@ -75,3 +77,20 @@ Owner tested the delivered integrated experimental APK from Run #8 attempt 2 (`d
 This is one exploratory physical measurement; no verified reference instrument precision, repeatability or latency profile is available. The displayed sigma is not an empirical accuracy bound. The historical APK uses offline processing after the six-second capture, and the owner rejects the observed processing delay. The causes of the latency remain to be instrumented.
 
 **Owner requirement:** process actual sonar, optical flow and IMU data and SWF fusion online during the six-second capture; publish the valid fused distance or explicit failure when those six seconds end. No additional batch processing after STOP. [ADR-003: six-second end-to-end measurement](adr/ADR-003-six-second-online-measurement.md) specifies the target and required device evidence. The target is not implemented or accepted on the current APK. Formal Stage 4, physical acceptance, full MC and historical audit FAIL remain separate from Run #8 attempt 2 automated CI PASS.
+
+## Owner device trials — physical measurement FAIL (2026-12-26)
+
+The owner supplied three more screenshots and reported nominal stationary wall-distance settings and post-STOP times on the delivered Run #8 attempt 2 experimental APK (exact source candidate `d4dcb61bb9adfef92c50a2978102d76a0f99ec03`). The initial 0.500 m trial is included for comparison. These are exploratory owner-reported reference distances/timings, not an instrumented trace or a statistically controlled study. All four screenshots show the selected bottom speaker (id=3) and bottom microphone (id=19). The new screenshots all report "Đo thành công".
+
+| Nominal reference (m) | Displayed (m) | Signed error (m) | Abs. relative error | Estimated sigma (m) | Accepted echoes | IMU updates | Keyframes | Visual observations | Post-STOP time (reported) |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 0.500 | 0.507 | +0.007 | 1.40% | 0.013 | 11 | 81 | 81 | 2490 | ~480 s |
+| 1.000 | 0.570 | -0.430 | 43.00% | 0.003 | 33 | 34 | 34 | 1833 | 333 s (5m33s) |
+| 1.500 | 0.562 | -0.938 | 62.53% | 0.003 | 31 | 32 | 32 | 1626 | 323 s (5m23s) |
+| 2.000 | 0.568 | -1.432 | 71.60% | 0.003 | 26 | 32 | 32 | 1754 | 220 s (3m40s) |
+
+**Verdict:** the 1–2 m trials fail physical ranging; their mean displayed value is 0.5667 m with only 8 mm output span despite a 1 m change in reference. The app's estimator sigma of 3 mm and success status are not evidence of physical correctness. The 0.5 m trial is a single near-reference result, not an accepted accuracy baseline. The stationary case does not provide a translational optical-flow baseline for metric depth; the acoustic chain and fusion are the priority for narrowing the fault. This pattern is consistent with a false-lock hypothesis, but the actual cause is not established. The owner reports previously obtaining accurate echo peaks in earlier module tests; their equivalence to the present acquisition and processing path is unverified.
+
+**Targeted diagnosis:** compare raw Module A candidate TOFs/PSRs against reference-compatible echoes (and the actual direct-path and speaker/mic geometry conventions), then trace Module C bootstrap and acoustic association/gating and the fused distance per keyframe. If existing data are available, reuse them. The Measure implementation attempts to delete raw WAV/luma after writing the summary ([SessionCoordinator.kt#L93-L122](https://github.com/khanhpn308/dista/blob/d4dcb61bb9adfef92c50a2978102d76a0f99ec03/android/app/src/main/java/com/dista/logger/platform/session/SessionCoordinator.kt#L93-L122)); actual residual raw-data availability is unknown. No raw sensor file has been supplied here. If diagnostic evidence is insufficient, scope only the smallest necessary targeted diagnostic with the owner; do not repeat broad legacy data collection or open another speculative edge-case audit. No threshold/tolerance changes as a shortcut.
+
+**Acceptance separation:** Run #8 attempt 2 automated CI PASS is retained (13 gates / 16 commands / 159 tests), not a product accuracy PASS. Exploratory physical ranging FAIL; ADR-003 6 s end-to-end target FAIL; historical independent audit FAIL; full MC pending; formal physical/Stage 4 acceptance BLOCKED; NO-GO for official Release or integration-branch closure as successful. Preserve exact source, do not merge or publish. Performance-only optimization follows demonstrated accuracy; no source changes or new CI jobs in this docs-only update.

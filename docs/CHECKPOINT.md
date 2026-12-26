@@ -1,5 +1,9 @@
 # Dista — Module C CI acceptance checkpoint
 
+## CURRENT STATUS — physical experiment FAIL (2026-12-26)
+
+**NO-GO for closing the C+D integration branch as successful, for physical/Stage 4 acceptance, or for Release.** On the delivered Run #8 attempt 2 APK (source `d4dcb61bb9adfef92c50a2978102d76a0f99ec03`), the owner reported incorrect stationary measurements at 1.0, 1.5 and 2.0 m, all near 0.567 m. The initial 0.5 m result was a single near-reference observation, not proof of accuracy. The app's "Đo thành công" status and low estimator sigma do not establish physical correctness. Historical CI PASS remains valid only for automated gates; exploratory physical measurement **FAIL**, six-second end-to-end latency **FAIL**, formal physical/Stage 4 acceptance **BLOCKED**. Keep the branch open for targeted diagnosis; do not treat it as a validated baseline or proceed to performance-only optimization as if accuracy had passed. See the [latest device results](module_cd_device_experiment_report.md#owner-device-trials--physical-measurement-fail-2026-12-26) below; prior checkpoints are historical.
+
 - Updated: 2026-12-26 (Asia/Saigon)
 - Branch: `feat/module-c-swf-backend`
 - Verified exact clean CI candidate: `4820fe032376dc04da1a69b54bd374a9f0e1b41a` (CI-only remediation; previous product code candidate `39749a1c2dbbebf086b22b3f4625d4463780bc81`)
@@ -191,3 +195,20 @@ Owner rejected the prior logger-only APK and requested an integrated physical me
 - Owner-reported trial on the delivered Run #8 attempt 2 experimental APK (source SHA `d4dcb61bb9adfef92c50a2978102d76a0f99ec03`): stationary tripod, nominal reference wall distance 0.500 m, displayed 0.507 m (signed difference +0.007 m, 1.4%), estimated sigma 0.013 m, 11 accepted echoes, 81 IMU updates, 81 keyframes, 2,490 visual observations. Post-capture processing approximately 8 minutes (480 s), reported by owner; no instrumented timing trace. This single result is not a physical accuracy acceptance.
 - **New mandatory product target:** six seconds total from START to fused result, with A+B+C processing online during Module D acquisition, result ready at session completion, no post-STOP batch processing or extra five-second computation budget. See [ADR-003](adr/ADR-003-six-second-online-measurement.md) and [experiment report](module_cd_device_experiment_report.md).
 - Current APK does not meet the latency target. Online implementation and device timing acceptance are pending; the bottleneck has not been profiled. Next source work requires a bounded Tier 2 plan, prioritizing profiling, real online integration and experimental APK delivery. Historical audit FAIL, full MC, formal Stage 4 and physical acceptance remain outstanding. No new source candidate, CI rerun, main merge or release from this docs-only requirement update.
+
+## Follow-up owner device trials — physical measurement FAIL — 2026-12-26
+
+Same delivered Run #8 attempt 2 experimental APK, source SHA `d4dcb61bb9adfef92c50a2978102d76a0f99ec03`. Owner-reported reference distances, stationary phone and post-STOP processing times; displayed values/counters transcribed from supplied screenshots.
+
+| Reference (m) | Displayed (m) | Signed error (m) | Absolute relative error | Estimated sigma (m) | Post-STOP time |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 0.500 | 0.507 | +0.007 | 1.40% | 0.013 | ~480 s |
+| 1.000 | 0.570 | -0.430 | 43.00% | 0.003 | 333 s |
+| 1.500 | 0.562 | -0.938 | 62.53% | 0.003 | 323 s |
+| 2.000 | 0.568 | -1.432 | 71.60% | 0.003 | 220 s |
+
+- **Exploratory physical FAIL:** across 1–2 m, actual references change by 1 m, but output spans only 0.008 m (mean 0.5667 m). The 0.5 m result alone cannot validate the measurement method. Internal sigma is not physical accuracy. All three new runs displayed success despite large errors. No claim of a confirmed root cause.
+- **Next:** retain the existing branch/source and investigate the real acoustic measurement chain and A-to-C integration: direct-path/echo candidates and delay convention, bootstrap selection, gating/accepted candidate, SWF trajectory and final output. A fixed false echo or incorrect association is a hypothesis, not a finding. Reuse any authorized existing evidence if available; the owner reports earlier peak tests were good, but comparability with this APK/session has not been established. Do not repeat broad capture/audit cycles or change pins, gates, sanitizers or tolerances to hide failure. Targeted diagnostic scope before source changes; defer performance-only branch until accuracy is demonstrated.
+- **Latency FAIL:** retain ADR-003 target of 6 s total. No instrumented profiling of the reported delays. Historical automated CI PASS (13 gates/16 commands/159 tests), historical audit FAIL, full MC pending and formal physical/Stage 4 acceptance BLOCKED are separate. No new APK, release, merge or CI run from this documentation update.
+
+Detailed [device report](module_cd_device_experiment_report.md#owner-device-trials--physical-measurement-fail-2026-12-26).
