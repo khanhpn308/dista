@@ -1,0 +1,27 @@
+.............................F.......................................... [ 71%]
+.............................                                            [100%]
+=================================== FAILURES ===================================
+_______________ test_module_b_golden_vector_determinism_and_size _______________
+
+    def test_module_b_golden_vector_determinism_and_size() -> None:
+        path = Path(__file__).resolve().parents[1] / "golden_vectors" / "module_b_vio_frontend.json"
+        assert path.exists(), "run export_module_b_golden first"
+        size_bytes = path.stat().st_size
+        assert size_bytes < 500_000, f"golden JSON exceeds 500 KB: {size_bytes} bytes"
+        on_disk = json.loads(path.read_text(encoding="utf-8"))
+        rebuilt = json.loads(json.dumps(build_module_b_golden_payload()))
+        assert on_disk["expected_decimal_places"] == EXPECTED_DECIMAL_PLACES
+        assert rebuilt["expected_decimal_places"] == EXPECTED_DECIMAL_PLACES
+        assert on_disk["seed"] == rebuilt["seed"]
+        assert on_disk["camera_model"] == rebuilt["camera_model"]
+        assert on_disk["so3_s2"] == rebuilt["so3_s2"]
+        assert on_disk["imu_preintegration"] == rebuilt["imu_preintegration"]
+        assert on_disk["vision_klt"] == rebuilt["vision_klt"]
+>       assert on_disk["planar_homography"] == rebuilt["planar_homography"]
+E       AssertionError: assert {'atol': 1e-1...857264]], ...} == {'spec_ref': ..., -1.0]], ...}
+E         
+E         Omitting 21 identical items, use -vv to show
+E         Differing items:
+E         {'expected_svd_r_cj_ci': [[0.99830117550807, 0.02820972730093, -0.05098013598273], [-0.03170730713726, 0.99710200527847, -0.06915372545106], [0.04888158808093, 0.07065268823806, 0.99630255845873]]} != {'expected_svd_r_cj_ci': [[0.99830117550807, 0.02820972730093, -0.05098013598273], [-0.03170730713726, 0.99710200527847, -0.06915372545106], [0.04888158808093, 0.07065268823806, 0.99630255845874]]}
+E         
+1 failed, 100 passed in 21.93s

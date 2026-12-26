@@ -35,3 +35,15 @@ All 13 gates and 16 commands executed. Twelve gates passed; 15 commands exited 0
 The exact source archive rehashed as Git tree `02abaa73aca17b701f357a0b6c21d611547e9fa4`. Default Measure mode still passes actual captured audio, timing, camera and IMU data through `NativeSessionMeasurement` to the A/B/C pipeline after STOP.
 
 The follow-up source commit applies KtLint formatting only to the three files identified by CI. Standalone KtLint 1.8.0 reproduced all 15 CI diagnostics and passed on the three formatted files. The standalone check differs from the Gradle gate and also flags rules on untouched files that the CI log did not report. Full verdict depends on the next exact-commit CI result. No toolchain, gate, sanitizer, tolerance or measurement logic edits were needed. Historical audit remains **FAIL**. Full Monte Carlo, Stage 4 and physical acceptance remain pending.
+
+## Run #8 — 2026-12-26
+
+**CI FAIL.** [Run #8](https://github.com/khanhpn308/dista/actions/runs/51945903474), job `160606697265`, attempt 1, finished at 19:37:52 ICT. The [machine result](evidence/module_cd_run_51945903474_result.json) records clean initial and final trees at `d4dcb61bb9adfef92c50a2978102d76a0f99ec03`. The downloaded [evidence ZIP](https://github.com/khanhpn308/dista/actions/runs/51945903474/artifacts/17912137413) SHA-256 `9a8b2f8f08a77574b84ef566b6ade253b25ff757ccdcdf40fae99d193dd7fdb8` matches both artifact metadata and the job log.
+
+All 13 gates and 16 commands executed. Twelve gates passed and 15 commands exited 0. Raw test reports show 159 executed, 158 passed, one failed, and zero skipped. This includes 101 Python tests (100 passed), 39 ASan/UBSan native, 12 native golden-vector and seven JVM tests. All six Android gates passed, including Kotlin static checks and 16 KB ZIP/ELF alignment.
+
+The sole failure was `research/tests/test_module_b.py::test_module_b_golden_vector_determinism_and_size`. Its exact comparison found an SVD rotation entry of `0.99630255845873` in the fixture and `0.99630255845874` in the regenerated payload. [Actual failure excerpt](evidence/module_cd_run_51945903474_python_failure_excerpt.log). Runs #6 and #7 passed this test, and the Run #8 diff has no changes to the Python tree, fixtures, toolchain pins or harness. The source of the numerical variation is unconfirmed.
+
+The exact source archive rehashed as Git tree `afe794eb4f469c6c2c7560725720f217b9d553de`. Default Measure mode reads the real WAV/anchors, camera data and IMU through `NativeSessionMeasurement`. After STOP, `MeasureSession` derives distance from SonarStreamProcessor, VioFrontend and SwfBackend; invalid captures can return no result. The workflow skipped APK verification and upload after the Python failure. There is no APK artifact for independent hash, signature, alignment or manifest checks.
+
+**Owner decision pending.** One unchanged rerun on the same source SHA would test recurrence. A Module B numerical-determinism correction needs its own scope. The approved C+D plan leaves estimator math and test criteria intact. The historical audit remains **FAIL**. Full Monte Carlo, Stage 4 and physical device acceptance remain pending.

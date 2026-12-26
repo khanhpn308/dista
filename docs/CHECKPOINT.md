@@ -172,3 +172,7 @@ Owner rejected the prior logger-only APK and requested an integrated physical me
 ## Integrated C + D Run #7 terminal verification — 2026-12-26
 
 [Run #7](https://github.com/khanhpn308/dista/actions/runs/51932979622) **FAIL** at KtLint on clean candidate `7eb1380836f2cc42d76b2eb5d0e2d853f3dfeab2`. Detekt, the Android build, 16 KB alignment and all 159 tests passed. CI withheld the APK artifact. [Experiment report](module_cd_device_experiment_report.md).
+
+## Integrated C + D Run #8 terminal verification — 2026-12-26
+
+[Run #8](https://github.com/khanhpn308/dista/actions/runs/51945903474) **FAIL** on clean candidate `d4dcb61bb9adfef92c50a2978102d76a0f99ec03`. All six Android gates passed, including Detekt, KtLint, build and 16 KB alignment. The Module B Python golden-vector determinism test failed on a single SVD rotation value at the 14th decimal place. CI withheld the APK. [Experiment report and evidence](module_cd_device_experiment_report.md). Decide whether to authorize one unchanged rerun of the exact candidate or scope a Module B determinism correction separately.
