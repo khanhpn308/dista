@@ -1,0 +1,838 @@
+{
+  "android_worktree_clean": true,
+  "code_sha": "39749a1c2dbbebf086b22b3f4625d4463780bc81",
+  "current_android_retry_build_log": "Starting a Gradle Daemon, 1 incompatible and 1 stopped Daemons could not be reused, use --status for details\n",
+  "current_android_retry_partial": {
+    "gates": [],
+    "initial_git": {
+      "dirty": false,
+      "porcelain": "",
+      "sha": "39749a1c2dbbebf086b22b3f4625d4463780bc81"
+    },
+    "profile_sha256": "7d92053d55e99c8a62e9fabd88f396aaf7eca18c0e0ed9a744322df8cdcbf8a0",
+    "run_id": "20261226T030455Z-8092a71a",
+    "schema_version": 2,
+    "started_at": "2026-12-26T03:04:55.521117+00:00",
+    "status": "BLOCKED",
+    "target": "android"
+  },
+  "current_doctor_log": "BLOCKED: required executable not found in PATH: ruff\nPYTHON OK: 3.12.16\n",
+  "current_maven_probe": "curl: (28) Connection timed out after 10002 milliseconds\n\nHTTP status: 000\ncurl code=28\n",
+  "current_pip_install_log": "WARNING: Retrying (Retry(total=4, connect=None, read=None, redirect=None, status=None)) after connection broken by 'ReadTimeoutError(\"HTTPSConnectionPool(host='pypi.org', port=443): Read timed out. (read timeout=15)\")': /simple/ruff/\nWARNING: Retrying (Retry(total=3, connect=None, read=None, redirect=None, status=None)) after connection broken by 'ReadTimeoutError(\"HTTPSConnectionPool(host='pypi.org', port=443): Read timed out. (read timeout=15)\")': /simple/ruff/\nWARNING: Retrying (Retry(total=2, connect=None, read=None, redirect=None, status=None)) after connection broken by 'ReadTimeoutError(\"HTTPSConnectionPool(host='pypi.org', port=443): Read timed out. (read timeout=15)\")': /simple/ruff/\nWARNING: Retrying (Retry(total=1, connect=None, read=None, redirect=None, status=None)) after connection broken by 'ReadTimeoutError(\"HTTPSConnectionPool(host='pypi.org', port=443): Read timed out. (read timeout=15)\")': /simple/ruff/\nWARNING: Retrying (Retry(total=0, connect=None, read=None, redirect=None, status=None)) after connection broken by 'ReadTimeoutError(\"HTTPSConnectionPool(host='pypi.org', port=443): Read timed out. (read timeout=15)\")': /simple/ruff/\n",
+  "direct_golden_exit_code": 1,
+  "direct_golden_gtest": {
+    "disabled": 0,
+    "errors": 0,
+    "failures": 0,
+    "name": "AllTests",
+    "tests": 12,
+    "testsuites": [
+      {
+        "disabled": 0,
+        "errors": 0,
+        "failures": 0,
+        "name": "GoldenEquivalenceTest",
+        "tests": 2,
+        "testsuite": [
+          {
+            "classname": "GoldenEquivalenceTest",
+            "file": "/workspace/scratch/cb69d7209181/dista/native-core/tests/golden_tests.cpp",
+            "line": 329,
+            "name": "MatchesPythonModuleDChirpAndSweepVectors",
+            "result": "COMPLETED",
+            "status": "RUN",
+            "time": "0.002s",
+            "timestamp": "2026-12-26T10:03:37Z"
+          },
+          {
+            "classname": "GoldenEquivalenceTest",
+            "file": "/workspace/scratch/cb69d7209181/dista/native-core/tests/golden_tests.cpp",
+            "line": 402,
+            "name": "MatchesPythonModuleADspPipeline",
+            "result": "COMPLETED",
+            "status": "RUN",
+            "time": "0.031s",
+            "timestamp": "2026-12-26T10:03:37Z"
+          }
+        ],
+        "time": "0.034s",
+        "timestamp": "2026-12-26T10:03:37Z"
+      },
+      {
+        "disabled": 0,
+        "errors": 0,
+        "failures": 0,
+        "name": "ModuleBGoldenTest",
+        "tests": 5,
+        "testsuite": [
+          {
+            "classname": "ModuleBGoldenTest",
+            "file": "/workspace/scratch/cb69d7209181/dista/native-core/tests/golden_tests.cpp",
+            "line": 511,
+            "name": "MatchesPythonCameraModel",
+            "result": "COMPLETED",
+            "status": "RUN",
+            "time": "0.013s",
+            "timestamp": "2026-12-26T10:03:37Z"
+          },
+          {
+            "classname": "ModuleBGoldenTest",
+            "file": "/workspace/scratch/cb69d7209181/dista/native-core/tests/golden_tests.cpp",
+            "line": 583,
+            "name": "MatchesPythonSo3AndS2",
+            "result": "COMPLETED",
+            "status": "RUN",
+            "time": "0.009s",
+            "timestamp": "2026-12-26T10:03:37Z"
+          },
+          {
+            "classname": "ModuleBGoldenTest",
+            "file": "/workspace/scratch/cb69d7209181/dista/native-core/tests/golden_tests.cpp",
+            "line": 649,
+            "name": "MatchesPythonImuPreintegration",
+            "result": "COMPLETED",
+            "status": "RUN",
+            "time": "0.011s",
+            "timestamp": "2026-12-26T10:03:37Z"
+          },
+          {
+            "classname": "ModuleBGoldenTest",
+            "file": "/workspace/scratch/cb69d7209181/dista/native-core/tests/golden_tests.cpp",
+            "line": 748,
+            "name": "MatchesPythonVisionKltAndFlow",
+            "result": "COMPLETED",
+            "status": "RUN",
+            "time": "0.016s",
+            "timestamp": "2026-12-26T10:03:37Z"
+          },
+          {
+            "classname": "ModuleBGoldenTest",
+            "file": "/workspace/scratch/cb69d7209181/dista/native-core/tests/golden_tests.cpp",
+            "line": 936,
+            "name": "MatchesPythonPlanarHomography",
+            "result": "COMPLETED",
+            "status": "RUN",
+            "time": "0.01s",
+            "timestamp": "2026-12-26T10:03:37Z"
+          }
+        ],
+        "time": "0.061s",
+        "timestamp": "2026-12-26T10:03:37Z"
+      },
+      {
+        "disabled": 0,
+        "errors": 0,
+        "failures": 0,
+        "name": "ModuleCGolden",
+        "tests": 5,
+        "testsuite": [
+          {
+            "classname": "ModuleCGolden",
+            "file": "/workspace/scratch/cb69d7209181/dista/native-core/tests/golden_tests.cpp",
+            "line": 1200,
+            "name": "ManifoldAndParallelTransport",
+            "result": "COMPLETED",
+            "status": "RUN",
+            "time": "0.012s",
+            "timestamp": "2026-12-26T10:03:37Z"
+          },
+          {
+            "classname": "ModuleCGolden",
+            "file": "/workspace/scratch/cb69d7209181/dista/native-core/tests/golden_tests.cpp",
+            "line": 1299,
+            "name": "FactorsAndJacobians",
+            "result": "COMPLETED",
+            "status": "RUN",
+            "time": "0.016s",
+            "timestamp": "2026-12-26T10:03:37Z"
+          },
+          {
+            "classname": "ModuleCGolden",
+            "file": "/workspace/scratch/cb69d7209181/dista/native-core/tests/golden_tests.cpp",
+            "line": 1529,
+            "name": "SwfLmAndSchurFej",
+            "result": "COMPLETED",
+            "status": "RUN",
+            "time": "0.059s",
+            "timestamp": "2026-12-26T10:03:37Z"
+          },
+          {
+            "classname": "ModuleCGolden",
+            "file": "/workspace/scratch/cb69d7209181/dista/native-core/tests/golden_tests.cpp",
+            "line": 1639,
+            "name": "SwfPartialReset",
+            "result": "COMPLETED",
+            "status": "RUN",
+            "time": "0.13s",
+            "timestamp": "2026-12-26T10:03:37Z"
+          },
+          {
+            "classname": "ModuleCGolden",
+            "file": "/workspace/scratch/cb69d7209181/dista/native-core/tests/golden_tests.cpp",
+            "line": 1693,
+            "name": "AdaptiveEskf",
+            "result": "COMPLETED",
+            "status": "RUN",
+            "time": "0.017s",
+            "timestamp": "2026-12-26T10:03:37Z"
+          }
+        ],
+        "time": "0.236s",
+        "timestamp": "2026-12-26T10:03:37Z"
+      }
+    ],
+    "time": "0.333s",
+    "timestamp": "2026-12-26T10:03:37Z"
+  },
+  "direct_golden_log": "Running main() from /workspace/scratch/cb69d7209181/dista/native-core/build-asan/_deps/googletest-src/googletest/src/gtest_main.cc\n[==========] Running 12 tests from 3 test suites.\n[----------] Global test environment set-up.\n[----------] 2 tests from GoldenEquivalenceTest\n[ RUN      ] GoldenEquivalenceTest.MatchesPythonModuleDChirpAndSweepVectors\n[       OK ] GoldenEquivalenceTest.MatchesPythonModuleDChirpAndSweepVectors (2 ms)\n[ RUN      ] GoldenEquivalenceTest.MatchesPythonModuleADspPipeline\n[       OK ] GoldenEquivalenceTest.MatchesPythonModuleADspPipeline (31 ms)\n[----------] 2 tests from GoldenEquivalenceTest (34 ms total)\n\n[----------] 5 tests from ModuleBGoldenTest\n[ RUN      ] ModuleBGoldenTest.MatchesPythonCameraModel\n[GOLDEN camera_model] max_abs=4.82947e-15 max_rel=1.29697e-14\n[       OK ] ModuleBGoldenTest.MatchesPythonCameraModel (13 ms)\n[ RUN      ] ModuleBGoldenTest.MatchesPythonSo3AndS2\n[GOLDEN so3_s2] max_abs=4.95437e-15 max_rel=3e-08\n[       OK ] ModuleBGoldenTest.MatchesPythonSo3AndS2 (9 ms)\n[ RUN      ] ModuleBGoldenTest.MatchesPythonImuPreintegration\n[GOLDEN imu_preintegration] max_abs=4.996e-15 max_rel=0.490872\n[       OK ] ModuleBGoldenTest.MatchesPythonImuPreintegration (11 ms)\n[ RUN      ] ModuleBGoldenTest.MatchesPythonVisionKltAndFlow\n[GOLDEN vision_klt] max_pyr_rel=0 max_coord_abs_px=3.8147e-06 max_fb_abs_px=3.48687e-06 max_lmin_rel=2.9555e-08 max_cov_rel=9.96028e-09 flow_max_abs=5.27529e-15 flow_max_rel=1.07462e-11\n[       OK ] ModuleBGoldenTest.MatchesPythonVisionKltAndFlow (16 ms)\n[ RUN      ] ModuleBGoldenTest.MatchesPythonPlanarHomography\n[GOLDEN planar_homography] max_abs=4.73233e-14 max_rel=3.6524e-12\n[       OK ] ModuleBGoldenTest.MatchesPythonPlanarHomography (10 ms)\n[----------] 5 tests from ModuleBGoldenTest (61 ms total)\n\n[----------] 5 tests from ModuleCGolden\n[ RUN      ] ModuleCGolden.ManifoldAndParallelTransport\n[GOLDEN modC_manifold] max_abs=1.11022e-16 max_rel=1.89103e-15\n[       OK ] ModuleCGolden.ManifoldAndParallelTransport (12 ms)\n[ RUN      ] ModuleCGolden.FactorsAndJacobians\n[GOLDEN modC_factors] max_abs=2.22045e-16 max_rel=4.03286e-11\n[       OK ] ModuleCGolden.FactorsAndJacobians (16 ms)\n[ RUN      ] ModuleCGolden.SwfLmAndSchurFej\n[GOLDEN modC_swf_schur] max_abs=2.38419e-07 max_rel=1235.13\n[       OK ] ModuleCGolden.SwfLmAndSchurFej (59 ms)\n[ RUN      ] ModuleCGolden.SwfPartialReset\n[GOLDEN modC_partial_reset] max_abs=3.08883e-10 max_rel=1.45536e-08\n[       OK ] ModuleCGolden.SwfPartialReset (130 ms)\n[ RUN      ] ModuleCGolden.AdaptiveEskf\n[GOLDEN modC_eskf] max_abs=1.4988e-15 max_rel=1.56984e-10\n[       OK ] ModuleCGolden.AdaptiveEskf (17 ms)\n[----------] 5 tests from ModuleCGolden (236 ms total)\n\n[----------] Global test environment tear-down\n[==========] 12 tests from 3 test suites ran. (333 ms total)\n[  PASSED  ] 12 tests.\n==20==LeakSanitizer has encountered a fatal error.\n==20==HINT: For debugging, try setting environment variable LSAN_OPTIONS=verbosity=1:log_threads=1\n==20==HINT: LeakSanitizer does not work under ptrace (strace, gdb, etc)\n",
+  "native_static_partial": {
+    "first_party_visible_warning_count": 301,
+    "last_lines": [
+      "/workspace/scratch/cb69d7209181/dista/native-core/src/swf/adaptive_eskf.cpp:786:25: warning: possibly unsafe 'operator[]', consider bounds-safe alternatives [cppcoreguidelines-pro-bounds-avoid-unchecked-container-access]",
+      "  786 |           p19_(kDPerpIdx[static_cast<std::size_t>(r)], kDPerpIdx[static_cast<std::size_t>(c)]);",
+      "      |                         ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~",
+      "/workspace/scratch/cb69d7209181/dista/native-core/src/swf/adaptive_eskf.cpp:786:56: warning: do not use array subscript when the index is not an integer constant expression [cppcoreguidelines-pro-bounds-constant-array-index]",
+      "  786 |           p19_(kDPerpIdx[static_cast<std::size_t>(r)], kDPerpIdx[static_cast<std::size_t>(c)]);",
+      "      |                                                        ^",
+      "/workspace/scratch/cb69d7209181/dista/native-core/src/swf/adaptive_eskf.cpp:786:65: warning: possibly unsafe 'operator[]', consider bounds-safe alternatives [cppcoreguidelines-pro-bounds-avoid-unchecked-container-access]",
+      "  786 |           p19_(kDPerpIdx[static_cast<std::size_t>(r)], kDPerpIdx[static_cast<std::size_t>(c)]);",
+      "      |                                                                 ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~",
+      "Suppressed 3800 warnings (3800 in non-user code).",
+      "Use -header-filter=.* or leave it as default to display errors from all non-system headers. Use -system-headers to display errors from system headers as well.",
+      "CLANG-TIDY: native-core/src/swf/swf_backend.cpp"
+    ],
+    "status": "incomplete; no gate result",
+    "units_started": [
+      "native-core/src/chirp_generator.cpp",
+      "native-core/src/clipping_detector.cpp",
+      "native-core/src/sonar_dsp.cpp",
+      "native-core/src/swf/adaptive_eskf.cpp",
+      "native-core/src/swf/swf_backend.cpp"
+    ],
+    "visible_error_count": 0
+  },
+  "native_worktree_clean": true,
+  "previous_build_tail": [
+    "[27/44] Building CXX object _deps/pffft-build/CMakeFiles/PFDSP.dir/src/pf_carrier.cpp.o",
+    "[28/44] Building CXX object _deps/pffft-build/CMakeFiles/PFDSP.dir/src/pf_cic.cpp.o",
+    "[29/44] Building CXX object _deps/pffft-build/CMakeFiles/PFDSP.dir/src/pfdsp_variant_x86v3_mixer.cpp.o",
+    "[30/44] Building CXX object _deps/pffft-build/CMakeFiles/PFDSP.dir/src/pfdsp_variant_x86v3_carrier.cpp.o",
+    "[31/44] Building CXX object _deps/pffft-build/CMakeFiles/PFDSP.dir/src/pfdsp_dispatch.cpp.o",
+    "[32/44] Building CXX object _deps/pffft-build/CMakeFiles/PFDSP.dir/src/pfdsp_dispatch_mixer.cpp.o",
+    "[33/44] Building CXX object _deps/pffft-build/CMakeFiles/PFDSP.dir/src/pfdsp_dispatch_carrier.cpp.o",
+    "[34/44] Building C object _deps/pffft-build/CMakeFiles/PFFASTCONV.dir/src/pffastconv.c.o",
+    "[35/44] Building CXX object tests/CMakeFiles/dista_core_tests.dir/core_tests.cpp.o",
+    "[36/44] Building CXX object tests/CMakeFiles/dista_golden_tests.dir/golden_tests.cpp.o",
+    "[37/44] Linking CXX static library lib/libgmock.a",
+    "[38/44] Building CXX object _deps/googletest-build/googlemock/CMakeFiles/gmock_main.dir/src/gmock_main.cc.o",
+    "[39/44] Linking CXX static library lib/libgtest_main.a",
+    "[40/44] Linking CXX static library _deps/pffft-build/libpfdsp.a",
+    "[41/44] Linking C static library _deps/pffft-build/libpffastconv.a",
+    "[42/44] Linking CXX executable tests/dista_core_tests",
+    "[43/44] Linking CXX executable tests/dista_golden_tests",
+    "[44/44] Linking CXX static library lib/libgmock_main.a"
+  ],
+  "previous_host_gtest": {
+    "disabled": 0,
+    "errors": 0,
+    "failures": 0,
+    "name": "AllTests",
+    "tests": 35,
+    "testsuites": [
+      {
+        "disabled": 0,
+        "errors": 0,
+        "failures": 0,
+        "name": "ChirpGeneratorTest",
+        "tests": 2,
+        "testsuite": [
+          {
+            "classname": "ChirpGeneratorTest",
+            "file": "/workspace/scratch/cb69d7209181/dista/native-core/tests/core_tests.cpp",
+            "line": 45,
+            "name": "RejectsInvalidConfig",
+            "result": "COMPLETED",
+            "status": "RUN",
+            "time": "0s",
+            "timestamp": "2026-12-26T04:29:21Z"
+          },
+          {
+            "classname": "ChirpGeneratorTest",
+            "file": "/workspace/scratch/cb69d7209181/dista/native-core/tests/core_tests.cpp",
+            "line": 125,
+            "name": "UpDownPairMatchesConfiguredLengthAndBounds",
+            "result": "COMPLETED",
+            "status": "RUN",
+            "time": "0s",
+            "timestamp": "2026-12-26T04:29:21Z"
+          }
+        ],
+        "time": "0.001s",
+        "timestamp": "2026-12-26T04:29:21Z"
+      },
+      {
+        "disabled": 0,
+        "errors": 0,
+        "failures": 0,
+        "name": "ClockNormalizeTest",
+        "tests": 1,
+        "testsuite": [
+          {
+            "classname": "ClockNormalizeTest",
+            "file": "/workspace/scratch/cb69d7209181/dista/native-core/tests/core_tests.cpp",
+            "line": 66,
+            "name": "DetectsAndConvertsMonotonicHalTimestampToBoottime",
+            "result": "COMPLETED",
+            "status": "RUN",
+            "time": "0s",
+            "timestamp": "2026-12-26T04:29:21Z"
+          }
+        ],
+        "time": "0s",
+        "timestamp": "2026-12-26T04:29:21Z"
+      },
+      {
+        "disabled": 0,
+        "errors": 0,
+        "failures": 0,
+        "name": "ClippingDetectorTest",
+        "tests": 1,
+        "testsuite": [
+          {
+            "classname": "ClippingDetectorTest",
+            "file": "/workspace/scratch/cb69d7209181/dista/native-core/tests/core_tests.cpp",
+            "line": 137,
+            "name": "FlagsSaturationAndNonFiniteSamples",
+            "result": "COMPLETED",
+            "status": "RUN",
+            "time": "0s",
+            "timestamp": "2026-12-26T04:29:21Z"
+          }
+        ],
+        "time": "0s",
+        "timestamp": "2026-12-26T04:29:21Z"
+      },
+      {
+        "disabled": 0,
+        "errors": 0,
+        "failures": 0,
+        "name": "SpscRingBufferTest",
+        "tests": 3,
+        "testsuite": [
+          {
+            "classname": "SpscRingBufferTest",
+            "file": "/workspace/scratch/cb69d7209181/dista/native-core/tests/core_tests.cpp",
+            "line": 155,
+            "name": "RejectsOverflowCapacity",
+            "result": "COMPLETED",
+            "status": "RUN",
+            "time": "0s",
+            "timestamp": "2026-12-26T04:29:21Z"
+          },
+          {
+            "classname": "SpscRingBufferTest",
+            "file": "/workspace/scratch/cb69d7209181/dista/native-core/tests/core_tests.cpp",
+            "line": 161,
+            "name": "HandlesSaturationAndCountsDrops",
+            "result": "COMPLETED",
+            "status": "RUN",
+            "time": "0s",
+            "timestamp": "2026-12-26T04:29:21Z"
+          },
+          {
+            "classname": "SpscRingBufferTest",
+            "file": "/workspace/scratch/cb69d7209181/dista/native-core/tests/core_tests.cpp",
+            "line": 176,
+            "name": "PreservesOrderUnderConcurrentProducerConsumer",
+            "result": "COMPLETED",
+            "status": "RUN",
+            "time": "0.001s",
+            "timestamp": "2026-12-26T04:29:21Z"
+          }
+        ],
+        "time": "0.002s",
+        "timestamp": "2026-12-26T04:29:21Z"
+      },
+      {
+        "disabled": 0,
+        "errors": 0,
+        "failures": 0,
+        "name": "WavWriterTest",
+        "tests": 1,
+        "testsuite": [
+          {
+            "classname": "WavWriterTest",
+            "file": "/workspace/scratch/cb69d7209181/dista/native-core/tests/core_tests.cpp",
+            "line": 216,
+            "name": "WritesValidFloat32RiffHeaderAndSamples",
+            "result": "COMPLETED",
+            "status": "RUN",
+            "time": "0s",
+            "timestamp": "2026-12-26T04:29:21Z"
+          }
+        ],
+        "time": "0s",
+        "timestamp": "2026-12-26T04:29:21Z"
+      },
+      {
+        "disabled": 0,
+        "errors": 0,
+        "failures": 0,
+        "name": "SonarDspTest",
+        "tests": 10,
+        "testsuite": [
+          {
+            "classname": "SonarDspTest",
+            "file": "/workspace/scratch/cb69d7209181/dista/native-core/tests/core_tests.cpp",
+            "line": 287,
+            "name": "ValidatesConfigAndRejectsBadParameters",
+            "result": "COMPLETED",
+            "status": "RUN",
+            "time": "0s",
+            "timestamp": "2026-12-26T04:29:21Z"
+          },
+          {
+            "classname": "SonarDspTest",
+            "file": "/workspace/scratch/cb69d7209181/dista/native-core/tests/core_tests.cpp",
+            "line": 308,
+            "name": "ClippingGateRejectsSaturationAndNonFinite",
+            "result": "COMPLETED",
+            "status": "RUN",
+            "time": "0.003s",
+            "timestamp": "2026-12-26T04:29:21Z"
+          },
+          {
+            "classname": "SonarDspTest",
+            "file": "/workspace/scratch/cb69d7209181/dista/native-core/tests/core_tests.cpp",
+            "line": 326,
+            "name": "DetectsWeakWallBehindStrongClutterAndExcludesDirectPath",
+            "result": "COMPLETED",
+            "status": "RUN",
+            "time": "0.005s",
+            "timestamp": "2026-12-26T04:29:21Z"
+          },
+          {
+            "classname": "SonarDspTest",
+            "file": "/workspace/scratch/cb69d7209181/dista/native-core/tests/core_tests.cpp",
+            "line": 366,
+            "name": "AdaptiveStackingUsesStaticFiveAndMovingOne",
+            "result": "COMPLETED",
+            "status": "RUN",
+            "time": "0.014s",
+            "timestamp": "2026-12-26T04:29:21Z"
+          },
+          {
+            "classname": "SonarDspTest",
+            "file": "/workspace/scratch/cb69d7209181/dista/native-core/tests/core_tests.cpp",
+            "line": 394,
+            "name": "ReferenceFwhmMatchesHannChirpAnalyticWidth",
+            "result": "COMPLETED",
+            "status": "RUN",
+            "time": "0.002s",
+            "timestamp": "2026-12-26T04:29:21Z"
+          },
+          {
+            "classname": "SonarDspTest",
+            "file": "/workspace/scratch/cb69d7209181/dista/native-core/tests/core_tests.cpp",
+            "line": 401,
+            "name": "ComplexOmpResolvesTwoCloseOrthogonalPhasePaths",
+            "result": "COMPLETED",
+            "status": "RUN",
+            "time": "0.008s",
+            "timestamp": "2026-12-26T04:29:21Z"
+          },
+          {
+            "classname": "SonarDspTest",
+            "file": "/workspace/scratch/cb69d7209181/dista/native-core/tests/core_tests.cpp",
+            "line": 456,
+            "name": "PipelineProcessFrameTriggersZeroAllocOmpOnBroadenedPeak",
+            "result": "COMPLETED",
+            "status": "RUN",
+            "time": "0.062s",
+            "timestamp": "2026-12-26T04:29:21Z"
+          },
+          {
+            "classname": "SonarDspTest",
+            "file": "/workspace/scratch/cb69d7209181/dista/native-core/tests/core_tests.cpp",
+            "line": 503,
+            "name": "StreamProcessorLocksOntoArbitraryStartupPhases",
+            "result": "COMPLETED",
+            "status": "RUN",
+            "time": "0.176s",
+            "timestamp": "2026-12-26T04:29:21Z"
+          },
+          {
+            "classname": "SonarDspTest",
+            "file": "/workspace/scratch/cb69d7209181/dista/native-core/tests/core_tests.cpp",
+            "line": 558,
+            "name": "StreamProcessorWaitsThroughStartupSilenceAndLocksOntoChirps",
+            "result": "COMPLETED",
+            "status": "RUN",
+            "time": "0.027s",
+            "timestamp": "2026-12-26T04:29:21Z"
+          },
+          {
+            "classname": "SonarDspTest",
+            "file": "/workspace/scratch/cb69d7209181/dista/native-core/tests/core_tests.cpp",
+            "line": 612,
+            "name": "StreamProcessorEmitsPeriodicOutputsToSpscRing",
+            "result": "COMPLETED",
+            "status": "RUN",
+            "time": "0.02s",
+            "timestamp": "2026-12-26T04:29:21Z"
+          }
+        ],
+        "time": "0.321s",
+        "timestamp": "2026-12-26T04:29:21Z"
+      },
+      {
+        "disabled": 0,
+        "errors": 0,
+        "failures": 0,
+        "name": "ModuleBSo3Test",
+        "tests": 1,
+        "testsuite": [
+          {
+            "classname": "ModuleBSo3Test",
+            "file": "/workspace/scratch/cb69d7209181/dista/native-core/tests/core_tests.cpp",
+            "line": 694,
+            "name": "IdentitiesNearZeroAndPi",
+            "result": "COMPLETED",
+            "status": "RUN",
+            "time": "0s",
+            "timestamp": "2026-12-26T04:29:21Z"
+          }
+        ],
+        "time": "0s",
+        "timestamp": "2026-12-26T04:29:21Z"
+      },
+      {
+        "disabled": 0,
+        "errors": 0,
+        "failures": 0,
+        "name": "ModuleBCameraTest",
+        "tests": 1,
+        "testsuite": [
+          {
+            "classname": "ModuleBCameraTest",
+            "file": "/workspace/scratch/cb69d7209181/dista/native-core/tests/core_tests.cpp",
+            "line": 745,
+            "name": "ScalingFallbackCropAndDistortionRoundtrip",
+            "result": "COMPLETED",
+            "status": "RUN",
+            "time": "0s",
+            "timestamp": "2026-12-26T04:29:21Z"
+          }
+        ],
+        "time": "0s",
+        "timestamp": "2026-12-26T04:29:21Z"
+      },
+      {
+        "disabled": 0,
+        "errors": 0,
+        "failures": 0,
+        "name": "ModuleBImuTest",
+        "tests": 1,
+        "testsuite": [
+          {
+            "classname": "ModuleBImuTest",
+            "file": "/workspace/scratch/cb69d7209181/dista/native-core/tests/core_tests.cpp",
+            "line": 799,
+            "name": "AsyncMergeGapRepropagateAndFiniteDiffJacobians",
+            "result": "COMPLETED",
+            "status": "RUN",
+            "time": "0.014s",
+            "timestamp": "2026-12-26T04:29:21Z"
+          }
+        ],
+        "time": "0.014s",
+        "timestamp": "2026-12-26T04:29:21Z"
+      },
+      {
+        "disabled": 0,
+        "errors": 0,
+        "failures": 0,
+        "name": "ModuleBKltTest",
+        "tests": 1,
+        "testsuite": [
+          {
+            "classname": "ModuleBKltTest",
+            "file": "/workspace/scratch/cb69d7209181/dista/native-core/tests/core_tests.cpp",
+            "line": 981,
+            "name": "OptionBAeInvarianceWhiteWallAndFlowExpansion",
+            "result": "COMPLETED",
+            "status": "RUN",
+            "time": "0.048s",
+            "timestamp": "2026-12-26T04:29:21Z"
+          }
+        ],
+        "time": "0.048s",
+        "timestamp": "2026-12-26T04:29:21Z"
+      },
+      {
+        "disabled": 0,
+        "errors": 0,
+        "failures": 0,
+        "name": "ModuleBHomographyTest",
+        "tests": 1,
+        "testsuite": [
+          {
+            "classname": "ModuleBHomographyTest",
+            "file": "/workspace/scratch/cb69d7209181/dista/native-core/tests/core_tests.cpp",
+            "line": 1079,
+            "name": "SvdRansacAndVisualFiniteDiffJacobians",
+            "result": "COMPLETED",
+            "status": "RUN",
+            "time": "0.029s",
+            "timestamp": "2026-12-26T04:29:21Z"
+          }
+        ],
+        "time": "0.029s",
+        "timestamp": "2026-12-26T04:29:21Z"
+      },
+      {
+        "disabled": 0,
+        "errors": 0,
+        "failures": 0,
+        "name": "ModuleBFrontendTest",
+        "tests": 1,
+        "testsuite": [
+          {
+            "classname": "ModuleBFrontendTest",
+            "file": "/workspace/scratch/cb69d7209181/dista/native-core/tests/core_tests.cpp",
+            "line": 1204,
+            "name": "InitPlaneSwitchAndNanGuards",
+            "result": "COMPLETED",
+            "status": "RUN",
+            "time": "0.014s",
+            "timestamp": "2026-12-26T04:29:21Z"
+          }
+        ],
+        "time": "0.014s",
+        "timestamp": "2026-12-26T04:29:21Z"
+      },
+      {
+        "disabled": 0,
+        "errors": 0,
+        "failures": 0,
+        "name": "ModuleBTest",
+        "tests": 1,
+        "testsuite": [
+          {
+            "classname": "ModuleBTest",
+            "file": "/workspace/scratch/cb69d7209181/dista/native-core/tests/core_tests.cpp",
+            "line": 1309,
+            "name": "VioFrontendMultiframeKeyframesWithImuPruning",
+            "result": "COMPLETED",
+            "status": "RUN",
+            "time": "0.091s",
+            "timestamp": "2026-12-26T04:29:21Z"
+          }
+        ],
+        "time": "0.091s",
+        "timestamp": "2026-12-26T04:29:21Z"
+      },
+      {
+        "disabled": 0,
+        "errors": 0,
+        "failures": 0,
+        "name": "ModuleCTest",
+        "tests": 10,
+        "testsuite": [
+          {
+            "classname": "ModuleCTest",
+            "file": "/workspace/scratch/cb69d7209181/dista/native-core/tests/core_tests.cpp",
+            "line": 1392,
+            "name": "ModuleC_ManifoldAndParallelTransport",
+            "result": "COMPLETED",
+            "status": "RUN",
+            "time": "0s",
+            "timestamp": "2026-12-26T04:29:21Z"
+          },
+          {
+            "classname": "ModuleCTest",
+            "file": "/workspace/scratch/cb69d7209181/dista/native-core/tests/core_tests.cpp",
+            "line": 1539,
+            "name": "ModuleC_JacobiansFiniteDiff",
+            "result": "COMPLETED",
+            "status": "RUN",
+            "time": "0.006s",
+            "timestamp": "2026-12-26T04:29:21Z"
+          },
+          {
+            "classname": "ModuleCTest",
+            "file": "/workspace/scratch/cb69d7209181/dista/native-core/tests/core_tests.cpp",
+            "line": 1846,
+            "name": "ModuleC_SchurFejNullspace4D",
+            "result": "COMPLETED",
+            "status": "RUN",
+            "time": "0.008s",
+            "timestamp": "2026-12-26T04:29:21Z"
+          },
+          {
+            "classname": "ModuleCTest",
+            "file": "/workspace/scratch/cb69d7209181/dista/native-core/tests/core_tests.cpp",
+            "line": 1998,
+            "name": "ModuleC_DegeneracyRegimes",
+            "result": "COMPLETED",
+            "status": "RUN",
+            "time": "0.019s",
+            "timestamp": "2026-12-26T04:29:21Z"
+          },
+          {
+            "classname": "ModuleCTest",
+            "file": "/workspace/scratch/cb69d7209181/dista/native-core/tests/core_tests.cpp",
+            "line": 2072,
+            "name": "ModuleC_PlaneSwitchAndPartialReset",
+            "result": "COMPLETED",
+            "status": "RUN",
+            "time": "0.041s",
+            "timestamp": "2026-12-26T04:29:21Z"
+          },
+          {
+            "classname": "ModuleCTest",
+            "file": "/workspace/scratch/cb69d7209181/dista/native-core/tests/core_tests.cpp",
+            "line": 2182,
+            "name": "ModuleC_GatingAndEskfSign",
+            "result": "COMPLETED",
+            "status": "RUN",
+            "time": "0.001s",
+            "timestamp": "2026-12-26T04:29:22Z"
+          },
+          {
+            "classname": "ModuleCTest",
+            "file": "/workspace/scratch/cb69d7209181/dista/native-core/tests/core_tests.cpp",
+            "line": 2285,
+            "name": "ModuleC_NonFiniteIngressGuard",
+            "result": "COMPLETED",
+            "status": "RUN",
+            "time": "0.016s",
+            "timestamp": "2026-12-26T04:29:22Z"
+          },
+          {
+            "classname": "ModuleCTest",
+            "file": "/workspace/scratch/cb69d7209181/dista/native-core/tests/core_tests.cpp",
+            "line": 2341,
+            "name": "RejectNonMonotonicIngressAndRetainLastEstimate",
+            "result": "COMPLETED",
+            "status": "RUN",
+            "time": "0.016s",
+            "timestamp": "2026-12-26T04:29:22Z"
+          },
+          {
+            "classname": "ModuleCTest",
+            "file": "/workspace/scratch/cb69d7209181/dista/native-core/tests/core_tests.cpp",
+            "line": 2402,
+            "name": "ModuleC_ZeroHeapAllocationHotLoop",
+            "result": "COMPLETED",
+            "status": "RUN",
+            "time": "0.876s",
+            "timestamp": "2026-12-26T04:29:22Z"
+          },
+          {
+            "classname": "ModuleCTest",
+            "file": "/workspace/scratch/cb69d7209181/dista/native-core/tests/core_tests.cpp",
+            "line": 2484,
+            "name": "ModuleC_LatencyBenchmarkW10",
+            "result": "COMPLETED",
+            "status": "RUN",
+            "time": "24.455s",
+            "timestamp": "2026-12-26T04:29:22Z",
+            "w10_median_ms": "994.840452",
+            "w10_p95_ms": "1140.532530"
+          }
+        ],
+        "time": "25.443s",
+        "timestamp": "2026-12-26T04:29:21Z"
+      }
+    ],
+    "time": "25.968s",
+    "timestamp": "2026-12-26T04:29:21Z"
+  },
+  "previous_host_test_log": "Running main() from /workspace/scratch/cb69d7209181/dista/native-core/build-asan/_deps/googletest-src/googletest/src/gtest_main.cc\n[==========] Running 35 tests from 14 test suites.\n[----------] Global test environment set-up.\n[----------] 2 tests from ChirpGeneratorTest\n[ RUN      ] ChirpGeneratorTest.RejectsInvalidConfig\n[       OK ] ChirpGeneratorTest.RejectsInvalidConfig (0 ms)\n[ RUN      ] ChirpGeneratorTest.UpDownPairMatchesConfiguredLengthAndBounds\n[       OK ] ChirpGeneratorTest.UpDownPairMatchesConfiguredLengthAndBounds (0 ms)\n[----------] 2 tests from ChirpGeneratorTest (1 ms total)\n\n[----------] 1 test from ClockNormalizeTest\n[ RUN      ] ClockNormalizeTest.DetectsAndConvertsMonotonicHalTimestampToBoottime\n[       OK ] ClockNormalizeTest.DetectsAndConvertsMonotonicHalTimestampToBoottime (0 ms)\n[----------] 1 test from ClockNormalizeTest (0 ms total)\n\n[----------] 1 test from ClippingDetectorTest\n[ RUN      ] ClippingDetectorTest.FlagsSaturationAndNonFiniteSamples\n[       OK ] ClippingDetectorTest.FlagsSaturationAndNonFiniteSamples (0 ms)\n[----------] 1 test from ClippingDetectorTest (0 ms total)\n\n[----------] 3 tests from SpscRingBufferTest\n[ RUN      ] SpscRingBufferTest.RejectsOverflowCapacity\n[       OK ] SpscRingBufferTest.RejectsOverflowCapacity (0 ms)\n[ RUN      ] SpscRingBufferTest.HandlesSaturationAndCountsDrops\n[       OK ] SpscRingBufferTest.HandlesSaturationAndCountsDrops (0 ms)\n[ RUN      ] SpscRingBufferTest.PreservesOrderUnderConcurrentProducerConsumer\n[       OK ] SpscRingBufferTest.PreservesOrderUnderConcurrentProducerConsumer (1 ms)\n[----------] 3 tests from SpscRingBufferTest (2 ms total)\n\n[----------] 1 test from WavWriterTest\n[ RUN      ] WavWriterTest.WritesValidFloat32RiffHeaderAndSamples\n[       OK ] WavWriterTest.WritesValidFloat32RiffHeaderAndSamples (0 ms)\n[----------] 1 test from WavWriterTest (0 ms total)\n\n[----------] 10 tests from SonarDspTest\n[ RUN      ] SonarDspTest.ValidatesConfigAndRejectsBadParameters\n[       OK ] SonarDspTest.ValidatesConfigAndRejectsBadParameters (0 ms)\n[ RUN      ] SonarDspTest.ClippingGateRejectsSaturationAndNonFinite\n[       OK ] SonarDspTest.ClippingGateRejectsSaturationAndNonFinite (3 ms)\n[ RUN      ] SonarDspTest.DetectsWeakWallBehindStrongClutterAndExcludesDirectPath\n[       OK ] SonarDspTest.DetectsWeakWallBehindStrongClutterAndExcludesDirectPath (5 ms)\n[ RUN      ] SonarDspTest.AdaptiveStackingUsesStaticFiveAndMovingOne\n[       OK ] SonarDspTest.AdaptiveStackingUsesStaticFiveAndMovingOne (14 ms)\n[ RUN      ] SonarDspTest.ReferenceFwhmMatchesHannChirpAnalyticWidth\n[       OK ] SonarDspTest.ReferenceFwhmMatchesHannChirpAnalyticWidth (2 ms)\n[ RUN      ] SonarDspTest.ComplexOmpResolvesTwoCloseOrthogonalPhasePaths\n[       OK ] SonarDspTest.ComplexOmpResolvesTwoCloseOrthogonalPhasePaths (8 ms)\n[ RUN      ] SonarDspTest.PipelineProcessFrameTriggersZeroAllocOmpOnBroadenedPeak\n[       OK ] SonarDspTest.PipelineProcessFrameTriggersZeroAllocOmpOnBroadenedPeak (62 ms)\n[ RUN      ] SonarDspTest.StreamProcessorLocksOntoArbitraryStartupPhases\n[       OK ] SonarDspTest.StreamProcessorLocksOntoArbitraryStartupPhases (176 ms)\n[ RUN      ] SonarDspTest.StreamProcessorWaitsThroughStartupSilenceAndLocksOntoChirps\n[       OK ] SonarDspTest.StreamProcessorWaitsThroughStartupSilenceAndLocksOntoChirps (27 ms)\n[ RUN      ] SonarDspTest.StreamProcessorEmitsPeriodicOutputsToSpscRing\n[       OK ] SonarDspTest.StreamProcessorEmitsPeriodicOutputsToSpscRing (20 ms)\n[----------] 10 tests from SonarDspTest (321 ms total)\n\n[----------] 1 test from ModuleBSo3Test\n[ RUN      ] ModuleBSo3Test.IdentitiesNearZeroAndPi\n[       OK ] ModuleBSo3Test.IdentitiesNearZeroAndPi (0 ms)\n[----------] 1 test from ModuleBSo3Test (0 ms total)\n\n[----------] 1 test from ModuleBCameraTest\n[ RUN      ] ModuleBCameraTest.ScalingFallbackCropAndDistortionRoundtrip\n[       OK ] ModuleBCameraTest.ScalingFallbackCropAndDistortionRoundtrip (0 ms)\n[----------] 1 test from ModuleBCameraTest (0 ms total)\n\n[----------] 1 test from ModuleBImuTest\n[ RUN      ] ModuleBImuTest.AsyncMergeGapRepropagateAndFiniteDiffJacobians\n[FD imu_preintegration] max_bias_fd_err=2.08177e-10 max_state_fd_err=4.24926e-11\n[       OK ] ModuleBImuTest.AsyncMergeGapRepropagateAndFiniteDiffJacobians (14 ms)\n[----------] 1 test from ModuleBImuTest (14 ms total)\n\n[----------] 1 test from ModuleBKltTest\n[ RUN      ] ModuleBKltTest.OptionBAeInvarianceWhiteWallAndFlowExpansion\n[       OK ] ModuleBKltTest.OptionBAeInvarianceWhiteWallAndFlowExpansion (48 ms)\n[----------] 1 test from ModuleBKltTest (48 ms total)\n\n[----------] 1 test from ModuleBHomographyTest\n[ RUN      ] ModuleBHomographyTest.SvdRansacAndVisualFiniteDiffJacobians\n[FD planar_homography] max_visual_fd_err=3.71893e-11\n[       OK ] ModuleBHomographyTest.SvdRansacAndVisualFiniteDiffJacobians (29 ms)\n[----------] 1 test from ModuleBHomographyTest (29 ms total)\n\n[----------] 1 test from ModuleBFrontendTest\n[ RUN      ] ModuleBFrontendTest.InitPlaneSwitchAndNanGuards\n[       OK ] ModuleBFrontendTest.InitPlaneSwitchAndNanGuards (14 ms)\n[----------] 1 test from ModuleBFrontendTest (14 ms total)\n\n[----------] 1 test from ModuleBTest\n[ RUN      ] ModuleBTest.VioFrontendMultiframeKeyframesWithImuPruning\n[       OK ] ModuleBTest.VioFrontendMultiframeKeyframesWithImuPruning (91 ms)\n[----------] 1 test from ModuleBTest (91 ms total)\n\n[----------] 10 tests from ModuleCTest\n[ RUN      ] ModuleCTest.ModuleC_ManifoldAndParallelTransport\n[       OK ] ModuleCTest.ModuleC_ManifoldAndParallelTransport (0 ms)\n[ RUN      ] ModuleCTest.ModuleC_JacobiansFiniteDiff\n[       OK ] ModuleCTest.ModuleC_JacobiansFiniteDiff (6 ms)\n[ RUN      ] ModuleCTest.ModuleC_SchurFejNullspace4D\n[       OK ] ModuleCTest.ModuleC_SchurFejNullspace4D (8 ms)\n[ RUN      ] ModuleCTest.ModuleC_DegeneracyRegimes\n[       OK ] ModuleCTest.ModuleC_DegeneracyRegimes (19 ms)\n[ RUN      ] ModuleCTest.ModuleC_PlaneSwitchAndPartialReset\n[       OK ] ModuleCTest.ModuleC_PlaneSwitchAndPartialReset (41 ms)\n[ RUN      ] ModuleCTest.ModuleC_GatingAndEskfSign\n[       OK ] ModuleCTest.ModuleC_GatingAndEskfSign (1 ms)\n[ RUN      ] ModuleCTest.ModuleC_NonFiniteIngressGuard\n[       OK ] ModuleCTest.ModuleC_NonFiniteIngressGuard (16 ms)\n[ RUN      ] ModuleCTest.RejectNonMonotonicIngressAndRetainLastEstimate\n[       OK ] ModuleCTest.RejectNonMonotonicIngressAndRetainLastEstimate (16 ms)\n[ RUN      ] ModuleCTest.ModuleC_ZeroHeapAllocationHotLoop\n[       OK ] ModuleCTest.ModuleC_ZeroHeapAllocationHotLoop (876 ms)\n[ RUN      ] ModuleCTest.ModuleC_LatencyBenchmarkW10\n[BENCH W=10 dim=154] median_ms=994.84 p95_ms=1140.53\n[       OK ] ModuleCTest.ModuleC_LatencyBenchmarkW10 (24455 ms)\n[----------] 10 tests from ModuleCTest (25443 ms total)\n\n[----------] Global test environment tear-down\n[==========] 35 tests from 14 test suites ran. (25968 ms total)\n[  PASSED  ] 35 tests.\n==286==LeakSanitizer has encountered a fatal error.\n==286==HINT: For debugging, try setting environment variable LSAN_OPTIONS=verbosity=1:log_threads=1\n==286==HINT: LeakSanitizer does not work under ptrace (strace, gdb, etc)\n",
+  "prior_native_official_result": {
+    "gates": [
+      {
+        "commands": [
+          {
+            "argv": [
+              "python3",
+              "harness/scripts/check_cpp_format.py",
+              "native-core",
+              "android/app/src/main/cpp"
+            ],
+            "duration_seconds": 1.07,
+            "exit_code": 0,
+            "log": "native_host-format-1.log",
+            "status": "PASS"
+          }
+        ],
+        "gate": "format",
+        "stage": "native_host",
+        "status": "PASS",
+        "test_summary": null
+      },
+      {
+        "commands": [
+          {
+            "argv": [
+              "cmake",
+              "-S",
+              "native-core",
+              "-B",
+              "native-core/build-asan",
+              "-G",
+              "Ninja",
+              "-DCMAKE_BUILD_TYPE=RelWithDebInfo",
+              "-DCMAKE_EXPORT_COMPILE_COMMANDS=ON",
+              "-DDISTA_ENABLE_SANITIZERS=ON"
+            ],
+            "duration_seconds": 0.679,
+            "exit_code": 0,
+            "log": "native_host-host_test_asan-1.log",
+            "status": "PASS"
+          },
+          {
+            "argv": [
+              "cmake",
+              "--build",
+              "native-core/build-asan"
+            ],
+            "duration_seconds": 1237.607,
+            "exit_code": 0,
+            "log": "native_host-host_test_asan-2.log",
+            "status": "PASS"
+          },
+          {
+            "argv": [
+              "./native-core/build-asan/tests/dista_core_tests",
+              "--gtest_output=json:harness/out/latest-gtest.json"
+            ],
+            "duration_seconds": 26.082,
+            "exit_code": 1,
+            "log": "native_host-host_test_asan-3.log",
+            "status": "FAIL"
+          }
+        ],
+        "gate": "host_test_asan",
+        "stage": "native_host",
+        "status": "FAIL",
+        "test_summary": null
+      }
+    ],
+    "initial_git": {
+      "dirty": false,
+      "porcelain": "",
+      "sha": "39749a1c2dbbebf086b22b3f4625d4463780bc81"
+    },
+    "profile_sha256": "7d92053d55e99c8a62e9fabd88f396aaf7eca18c0e0ed9a744322df8cdcbf8a0",
+    "run_id": "20261225T210842Z-5507fe78",
+    "schema_version": 2,
+    "started_at": "2026-12-25T21:08:42.005746+00:00",
+    "status": "BLOCKED",
+    "target": "native_host"
+  },
+  "timestamp": "2026-12-26T10:06:51.716654+07:00",
+  "trivial_lsan_log": "==13==LeakSanitizer has encountered a fatal error.\n==13==HINT: For debugging, try setting environment variable LSAN_OPTIONS=verbosity=1:log_threads=1\n==13==HINT: LeakSanitizer does not work under ptrace (strace, gdb, etc)\nexit_code=1\n",
+  "trivial_lsan_source": "int main(){return 0;}\n"
+}

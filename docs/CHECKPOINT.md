@@ -1,29 +1,24 @@
-# Dista — Module C acceptance checkpoint
+# Dista — Module C acceptance continuation checkpoint
 
-- Updated: 2026-12-26T04:25:33.911269+07:00 (Asia/Saigon)
+- Updated: 2026-12-26 10:06 (Asia/Saigon)
 - Branch: `feat/module-c-swf-backend`
-- Code candidate: `39749a1c2dbbebf086b22b3f4625d4463780bc81` — exact clean SHA tested
-- Acceptance plan: [PLAN_module_c_acceptance.md](PLAN_module_c_acceptance.md)
-- Current report: [module_c_acceptance_report.md](module_c_acceptance_report.md)
-- Original remediation history: [module_c_remediation_report.md](module_c_remediation_report.md)
-- Gate evidence: [harness results](evidence/module_c_acceptance_gates_20261226.json), [Monte Carlo results](evidence/module_c_acceptance_mc/)
-- Overall: **BLOCKED / NO-GO**. No shipment, merge, independent audit or Module C real-device acceptance.
+- Exact clean product candidate: `39749a1c2dbbebf086b22b3f4625d4463780bc81`
+- Prior full acceptance report: [module_c_acceptance_report.md](module_c_acceptance_report.md)
+- Latest continuation report: [module_c_gate_continuation_20261226.md](module_c_gate_continuation_20261226.md)
+- New diagnostics: [module_c_gate_continuation_20261226.json](evidence/module_c_gate_continuation_20261226.json)
+- Prior [Monte Carlo evidence](evidence/module_c_acceptance_mc/) and [harness evidence](evidence/module_c_acceptance_gates_20261226.json)
+- Proposed [Tier 2 CI activation plan](PLAN_module_c_ci_acceptance.md) — owner approval pending.
+- Overall: **BLOCKED / NO-GO**. No merge, audit, Stage 4 or Release yet.
 
-| Gate | Status |
+| Gate / step | Status |
 | --- | --- |
-| Environment doctor | PASS |
-| Python | PASS (97/97, 0 failures/skips; exact SHA) |
-| Harness self-tests | PASS (27/27) |
-| Native | BLOCKED; format: PASS; host_test_asan: not completed; static_analysis: not completed; math_equivalence: not completed |
-| Android | FAIL (Maven plugin resolution; no build/APK; six gates failed) |
-| Monte Carlo | PASS (700/700, SWF 700/700, ESKF 700/700, 14/14 NEES gates; 1 resets) |
-| Independent audit | BLOCKED until all required gates PASS |
-| Stage 4 / APK real phone | BLOCKED; integration/device acceptance not demonstrated |
+| Python / self-tests | Historical exact-SHA PASS (97/97 and 27/27) |
+| Monte Carlo | Historical exact-SHA PASS (700/700 pairs, 14/14 consistency, 1 reset) |
+| Native | Format PASS; CMake build PASS (44/44); host tests 35/35 assertions, but sanitizer executable FAIL (LSan fatal); static analysis BLOCKED; direct golden 12/12 assertions but LSan exit 1, official gate BLOCKED |
+| Android | Prior official FAIL (six gates); new network probe failed, retry incomplete; no APK |
+| Current doctor | BLOCKED — runner restarted; missing ruff and package resolution timed out |
+| Independent audit | BLOCKED pending full verification |
+| Stage 4 | BLOCKED, not implemented |
+| APK / GitHub Release | BLOCKED — owner requires full five-step workflow first |
 
-## Resume
-
-- Four strict-mypy defects and Module B golden roundoff serialization fixed on the feature branch. No equation, test tolerance, ABI, toolchain pin or gate changes.
-- Preserve exact SHA and original electronic evidence; docs-only commits may follow the tested code candidate.
-- Native runner needs LeakSanitizer-compatible environment; Android runner needs reachable Google Maven/Gradle repositories. Run fresh official native and Android gates, investigate real defects under Tier 2, and only proceed to independent audit if every required gate passes.
-- Full MC results preserved. No rerun required merely to aggregate existing evidence; re-execute on a new candidate if code changes. No simulation claims about unknown temperature, real-time Android or measured hardware.
-- Follow [current report](module_c_acceptance_report.md) for exact reproduction commands. Do not merge main.
+**Resume:** Use a LeakSanitizer-compatible runner with Maven/PyPI access; approve feature-branch-only CI plan or supply an equivalent compliant runner. Run the unchanged harness, investigate and fix genuine defects, re-run gates, independent audit only after all required automated gates PASS, then Stage 4 / verification / physical acceptance and Release in order. No early release, no pin changes, no sanitizer suppression, no merge into main.
