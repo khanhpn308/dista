@@ -56,3 +56,22 @@ The exact source archive rehashed as Git tree `afe794eb4f469c6c2c7560725720f217b
 - APK SHA-256 `611a651e4e2b28fe278db7c4af919e83ad8c0eb31b12f3c6d3c4ca1ca9508e0e`, size 48,287,696 bytes, matched CI hash file. APK ZIP integrity, debug v2 signature (Android Debug, one signer), zipalign -c -P 16 -v 4 and all native ELF LOAD alignments 0x4000 passed independently. Manifest: Dista Experimental, com.dista.logger, 0.1.0, minSdk 28, target 37, arm64-v8a; camera, microphone and high-sampling-rate sensors. 
 - Exact source tree `afe794eb4f469c6c2c7560725720f217b9d553de` independently reconstructed. NativeSessionMeasurement and actual WAV/anchor/luma/frame/IMU input path, MeasureSession using SonarStreamProcessor, VioFrontend and SwfBackend, default Measure screen and 6-second capture confirmed. APK DEX contains NativeSessionMeasurement and JNI library exports its nativeMeasure symbol. Valid output requires a fresh accepted acoustic packet and valid IMU, or returns explicit failure. No physical accuracy measurement yet.
 - Delivered experimental debug APK for owner device trial. Aim at wall, stay still at onset, start six-second measurement, move slowly, wait for STOP processing and compare to a tape measure. Historical audit FAIL retained. Full MC, formal Stage 4 and physical acceptance remain pending. No release publication or main merge.
+
+## Owner device observation and revised performance target — 2026-12-26
+
+Owner tested the delivered integrated experimental APK from Run #8 attempt 2 (`d4dcb61bb9adfef92c50a2978102d76a0f99ec03`). The phone was held stationary on a camera tripod at a reported nominal 0.500 m reference distance from the wall. The supplied screenshot shows:
+
+| Metric | Observed/reported |
+| --- | --- |
+| Nominal reference distance (owner-reported) | 0.500 m |
+| Displayed distance | 0.507 m |
+| Signed deviation from nominal | +0.007 m (+1.4%) |
+| Estimated standard deviation | 0.013 m |
+| Accepted echoes / IMU updates | 11 / 81 |
+| Keyframes / visual observations | 81 / 2,490 |
+| Selected audio route | Bottom speaker / bottom microphone |
+| Post-capture processing (owner-reported) | Approximately 480 s (8 min) |
+
+This is one exploratory physical measurement; no verified reference instrument precision, repeatability or latency profile is available. The displayed sigma is not an empirical accuracy bound. The historical APK uses offline processing after the six-second capture, and the owner rejects the observed processing delay. The causes of the latency remain to be instrumented.
+
+**Owner requirement:** process actual sonar, optical flow and IMU data and SWF fusion online during the six-second capture; publish the valid fused distance or explicit failure when those six seconds end. No additional batch processing after STOP. [ADR-003: six-second end-to-end measurement](adr/ADR-003-six-second-online-measurement.md) specifies the target and required device evidence. The target is not implemented or accepted on the current APK. Formal Stage 4, physical acceptance, full MC and historical audit FAIL remain separate from Run #8 attempt 2 automated CI PASS.

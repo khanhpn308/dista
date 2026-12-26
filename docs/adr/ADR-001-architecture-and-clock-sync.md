@@ -50,3 +50,7 @@ Repository layout:
 - Every C++ algorithm can be audited against Python ground truth on Linux in seconds before touching an Android device.
 - Timestamp synchronization remains drift-free across device suspend/resume cycles.
 - Dropping API < 28 sacrifices <5% legacy devices in exchange for dramatically cleaner, deterministic audio/camera code.
+
+## Related decision
+
+[ADR-003: six-second end-to-end online measurement](ADR-003-six-second-online-measurement.md) defines the owner-approved duration and result deadline for default Measure mode without changing this ADR's architecture and clock-domain invariants.

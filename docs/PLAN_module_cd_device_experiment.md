@@ -12,3 +12,7 @@ Owner direction 2026-12-26: explicitly prioritize integrated measurement APK and
 - AC2 Android JNI and UI compile/build, existing tests and quality gates remain enabled, package inspection + signature/alignment, no fake measurement. Local pinned doctor previously BLOCKED (ruff missing); run available targeted tests and actual exact-SHA full CI. No claim full verification until CI evidence.
 - AC3 real Android device test by owner, first stationary aim at wall then slow movement, compare to tape measure. Physical proof pending device. 
 - Stop on actionable build failures; no repeat of previous edge-case audit remediation by default. Formal gate/audit history remains distinct from experimental artifact. No release until approved physical acceptance.
+
+## Owner direction — six-second online measurement target (2026-12-26)
+
+The owner requires the next measurement architecture to acquire and process sensor data concurrently, with the fused result ready at the end of the same six-second START-to-result interval. No extra post-STOP processing window (including a five-second window). See [ADR-003](adr/ADR-003-six-second-online-measurement.md). This update preserves the original offline experimental plan as historical scope; implementing the new streaming architecture requires a separately approved Tier 2 implementation plan. No change to the original CI/device verdicts.
