@@ -5,7 +5,9 @@ import androidx.annotation.Keep
 import org.json.JSONObject
 import java.io.File
 
-enum class MeasurementStatus(val message: String) {
+enum class MeasurementStatus(
+    val message: String,
+) {
     OK("Đo thành công"),
     INVALID_CAPTURE("Dữ liệu cảm biến hoặc hiệu chuẩn camera chưa đủ"),
     AUDIO_UNAVAILABLE("Không đọc được âm thanh hoặc timestamp âm thanh"),
@@ -78,7 +80,10 @@ class NativeSessionMeasurement {
         }
     }
 
-    private fun geometryValues(cam: CameraMetadataSnapshot, geo: CameraSensorGeometry): IntArray =
+    private fun geometryValues(
+        cam: CameraMetadataSnapshot,
+        geo: CameraSensorGeometry,
+    ): IntArray =
         (
             listOf(cam.widthPx, cam.heightPx) +
                 geo.preCorrectionActiveArraySize.ifEmpty { geo.activeArraySize }.fixedInts(2) +
@@ -95,7 +100,10 @@ class NativeSessionMeasurement {
                 )
         ).toIntArray()
 
-    private fun calibrationValues(cam: CameraMetadataSnapshot, geo: CameraSensorGeometry): DoubleArray =
+    private fun calibrationValues(
+        cam: CameraMetadataSnapshot,
+        geo: CameraSensorGeometry,
+    ): DoubleArray =
         (
             cam.intrinsics.fixedDoubles(CALIBRATION_DIMENSIONS) +
                 cam.distortion.fixedDoubles(CALIBRATION_DIMENSIONS) +

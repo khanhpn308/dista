@@ -86,7 +86,10 @@ fun LoggerScreen(
 }
 
 @Composable
-private fun MeasurementModeToggle(state: LoggerUiState, onSelectMeasurementMode: (Boolean) -> Unit) {
+private fun MeasurementModeToggle(
+    state: LoggerUiState,
+    onSelectMeasurementMode: (Boolean) -> Unit,
+) {
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         OutlinedButton(
             onClick = { onSelectMeasurementMode(true) },
@@ -100,7 +103,10 @@ private fun MeasurementModeToggle(state: LoggerUiState, onSelectMeasurementMode:
 }
 
 @Composable
-private fun SessionButton(state: LoggerUiState, onToggleRecording: () -> Unit) {
+private fun SessionButton(
+    state: LoggerUiState,
+    onToggleRecording: () -> Unit,
+) {
     Button(
         onClick = onToggleRecording,
         enabled = state.hasPermissions && !state.isProcessing,

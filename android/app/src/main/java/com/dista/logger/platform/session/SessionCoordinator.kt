@@ -111,10 +111,11 @@ class SessionCoordinator(
                 } else {
                     val rawFiles = listOf("audio_rx.wav", "camera_luma.bin")
                     val removed =
-                        rawFiles.map { name ->
-                            val raw = File(directory, name)
-                            !raw.exists() || raw.delete()
-                        }.all { it }
+                        rawFiles
+                            .map { name ->
+                                val raw = File(directory, name)
+                                !raw.exists() || raw.delete()
+                            }.all { it }
                     if (removed) result else result.copy(storageWarning = "Unable to delete some raw capture files")
                 }
             }
