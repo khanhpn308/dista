@@ -100,3 +100,9 @@ Proposed next bounded remediation, **requires explicit owner approval to extend 
 ## Approved one-line warning remediation extension — 2026-12-26
 
 The owner approved the bounded extension in [plan](PLAN_module_c_audit_remediation.md). The only source edit is `auto& allocation_events = AllocationEvents();` → `const auto& allocation_events = AllocationEvents();` in `native-core/tests/core_tests.cpp`. The source diff is exactly one line; the actual atomic counter and callbacks, test assertions, estimator math, pins, workflow, harness and sanitizer configuration are unchanged. Previous Run #4 automated CI PASS remains historical; new clean candidate verification BLOCKED until the full unchanged CI artifact and normalized warning comparison are verified. If successful, proceed to fresh independent audit; otherwise stop under this extension. No Stage 4, physical or APK release acceptance granted.
+
+
+## Exact approved extension CI Run #5
+
+- Source candidate: `fc0f5bd96a7251850593876df0538c385107eb3e`; exactly one source line changed, owner-approved documentation included.
+- [Run #5 (51920645762)](https://github.com/khanhpn308/dista/actions/runs/51920645762) — observed `queued`; terminal evidence pending. **Overall verify-gates BLOCKED** for this candidate pending exact clean SHA, full test and normalized warning evidence. Audit, full MC, Stage 4 and physical / Release still gated. This follow-up is docs-only, not a duplicate job.
