@@ -94,7 +94,8 @@ class SessionCoordinator(
         synchronized(lifecycleLock) {
             val directory = activeSessionDir
             val metadata = activeMetadata
-            if (recording || !measurementSession || directory == null || metadata == null) {
+            val canFinishMeasurement = !recording && measurementSession
+            if (!canFinishMeasurement || directory == null || metadata == null) {
                 MeasurementResult(MeasurementStatus.INVALID_CAPTURE)
             } else {
                 measurementSession = false
