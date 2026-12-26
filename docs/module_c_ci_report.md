@@ -133,3 +133,22 @@ The owner approved the bounded extension in [plan](PLAN_module_c_audit_remediati
 
 - Source candidate: `fc0f5bd96a7251850593876df0538c385107eb3e`; exactly one source line changed, owner-approved documentation included.
 - [Run #5 (51920645762)](https://github.com/khanhpn308/dista/actions/runs/51920645762) — observed `queued`; terminal evidence pending. **Overall verify-gates BLOCKED** for this candidate pending exact clean SHA, full test and normalized warning evidence. Audit, full MC, Stage 4 and physical / Release still gated. This follow-up is docs-only, not a duplicate job.
+
+
+## Run #5 terminal verification — 2026-12-26 15:36:47 ICT
+
+**Automated CI and verify-gates: PASS** on exact clean source candidate `fc0f5bd96a7251850593876df0538c385107eb3e`. [Run #5](https://github.com/khanhpn308/dista/actions/runs/51920645762), job 160526820063, attempt 1. [Raw result](evidence/module_c_ci_run_51920645762_result.json) · [verified evidence / normalized warnings](evidence/module_c_ci_run_51920645762.json).
+
+- Actual [evidence ZIP](https://github.com/khanhpn308/dista/actions/runs/51920645762/artifacts/17901793447) SHA-256 `0c4633be474326f474083654d40e2ac7c954dd587306ae57252c1f8dc2b78c65`; [diagnostic APK ZIP](https://github.com/khanhpn308/dista/actions/runs/51920645762/artifacts/17901922934) SHA-256 `116802c6e217599aee7666d805cd7e4232116a24dd742ebb2cf345796656841e`, both independently verified against GitHub metadata. APK SHA-256 `ce8d51393247ffc1709d35d6cc8d146f337a13d8c2cd14c2f439351cab2507f6` matches artifact hash file. This is diagnostic, not Stage 4 acceptance or a GitHub Release.
+- Full pinned doctor and 27/27 harness self-tests PASS. Initial/final Git SHA exact, dirty=false, profile hash equal across Runs #2–5, all 13 gate definitions and 16 commands unchanged, all exit 0. Raw JUnit XML/GTest JSON counts cross-checked, zero failures/errors/skips.
+
+| Stage | Gate status | Tests executed |
+| --- | --- | --- |
+| Python | 3/3 PASS | 101/101 |
+| Native | 4/4 PASS, ASan/UBSan ON | 38/38 native + 12/12 golden |
+| Android | 6/6 PASS, 16 KB alignment PASS | 7/7 JVM |
+| Total | **13/13 PASS, 16/16 exit 0** | **158/158** |
+
+Warning comparison (workspace prefix and line/column stripped; exact diagnostic/message/check multiset): 1,401 → 1,407 → 1,388 → **1,387**. Compared with Run #4, 0 unmatched additions, one removed (local allocation-event const-correctness); compared with Run #3, zero unmatched additions, 20 removed. Compared with Run #2, two unmatched messages are the documented inherited WorkspaceState padding change (67→58 bytes; existing check) and sanitizer ABI reserved-identifier replacement (same existing diagnostic class, required libasan hook). 16 removed. No genuine new warning, no warning suppression; retained GCC OmpPath baseline. AC-AUD-06 PASS.
+
+**Fresh independent audit underway**, exact original commit objects and complete tree/blobs materialized and SHA-verified from GitHub REST (base `4820fe032376dc04da1a69b54bd374a9f0e1b41a`, tree `25a373935df065016da1f42f7774db50b3420b85`, 212 blobs; candidate tree `9a3c13762e35fe3d2d9b88a274fd4c15914fed7c`, 225 blobs; clean detached shallow worktrees). GitHub compare asserts base ancestor (ahead 10, behind 0); full direct tree diff available. The final one-line edit is not a substitute for the complete F-01–F-05 independent audit. Audit verdict pending, MC and Stage 4/physical/release BLOCKED. No source edit or new CI run from this docs-only update.

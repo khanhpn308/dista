@@ -39,3 +39,8 @@ Run #4 exact SHA `35ecfa4e74fc1177c3064701b6b1fb2212e936f7` passed 13/13 CI gate
 ## Owner-approved bounded extension — 2026-12-26
 
 Owner explicitly approved the proposed one-line extension by replying “Đồng ý”. Permission is restricted to const-qualifying the local read-only reference in `native-core/tests/core_tests.cpp` (existing `AllocationEvents()` callback remains mutable), and running one new full unchanged CI. All AC-AUD-01–07 and warning check criteria are unchanged. No other source modifications, gate exclusions, pin changes, sanitizer changes, model or threshold changes. If this attempt is unsuccessful, stop and report the actual evidence; no further automatic remediation. If verify-gates PASS, immediately perform a fresh independent read-only audit of the exact clean candidate, then MC as applicable. Stage 4, device and release remain gated.
+
+
+## Approved extension terminal outcome
+
+Run #5 verified 13/13 gates, 158/158 tests, zero genuine new warnings, AC-AUD-06 PASS on exact clean source SHA `fc0f5bd96a7251850593876df0538c385107eb3e`. Fresh independent audit now permitted and underway. AC-AUD-07, MC, Stage 4/device remain pending; no release.
