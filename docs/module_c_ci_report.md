@@ -13,10 +13,32 @@ Date 2026-12-26, Asia/Saigon. Owner explicitly authorized feature-branch-only CI
 | Run | Candidate SHA | Observed status | Evidence |
 | --- | --- | --- | --- |
 | [#1](https://github.com/khanhpn308/dista/actions/runs/51889351228) | `46a31d5f30092b14b2e23eb17748f0c789aa3e3f` | FAIL during SDK setup: `sdkmanager: command not found`, exit 127; no gate executions | [JSON](evidence/module_c_ci_run_51889351228.json); [artifact](https://github.com/khanhpn308/dista/actions/runs/51889351228/artifacts/17889246400) |
-| [#2](https://github.com/khanhpn308/dista/actions/runs/51889540629) | `4820fe032376dc04da1a69b54bd374a9f0e1b41a` | IN PROGRESS: checkout, wrapper validation, host + Android SDK setup, self-tests and doctor passed; full CI runner executing | No final gate evidence yet |
+| [#2](https://github.com/khanhpn308/dista/actions/runs/51889540629) | `4820fe032376dc04da1a69b54bd374a9f0e1b41a` | **PASS** — full CI runner completed 2026-12-26 10:39:59 ICT; 13/13 enabled gates, 16/16 commands, 151/151 executed tests, 0 failures/errors/skips | [raw result](evidence/module_c_ci_run_51889540629_result.json); [verified evidence](evidence/module_c_ci_run_51889540629.json) |
 
 Run #1 root-cause remediation: resolve sdkmanager executable from the configured Android SDK root (latest, versioned, legacy); fail explicitly if absent. Four fixture checks passed (each path and missing-tool case). YAML, Bash and inline Python compile checked. New CI candidate `4820fe0` triggered fresh run #2, where SDK setup and full doctor passed. No project SDK version or harness logic changed.
 
+## Run #2 terminal verification — 2026-12-26
+
+GitHub job 160427487524 reports success; harness run `20261226T032035Z-ee5ebb96` completed at 03:39:59 UTC (10:39:59 ICT). Downloaded both artifacts and independently matched ZIP SHA-256 to GitHub metadata. Verified actual `result.json`: target ci; initial and final Git SHA both `4820fe032376dc04da1a69b54bd374a9f0e1b41a`, dirty=false, empty porcelain; profile SHA-256 matches exact repository profile. All 13 enabled gate keys and 16 command arguments match profile; all commands exit 0. Raw JUnit XML and GoogleTest JSON cross-checked against each reported test count.
+
+| Stage | Gate results | Actual executed tests |
+| --- | --- | --- |
+| Python | format_lint, typecheck, unit_test: PASS (3/3) | 97/97 |
+| Native host | format, host_test_asan, static_analysis, math_equivalence: PASS (4/4) | 35/35 native ASan/UBSan + 12/12 golden |
+| Android | build, android_lint, kotlin_static, jvm_test, elf_16kb, security: PASS (6/6) | 7/7 JVM |
+| Total | **13/13 PASS, 16/16 commands exit 0** | **151/151, 0 failures/errors/skipped** |
+
+Harness/hook self-tests: 27/27; full doctor PASS (pinned toolchain verified). Native CMake configured with DISTA_ENABLE_SANITIZERS=ON; host and golden logs showed no ASan/LSan/UBSan error matching inspected patterns. All four arm64-v8a shared libraries and APK zip alignment passed 16KB check. Android release-variant Gradle tasks marked SKIPPED are not skipped required debug unit tests; JUnit evidence has zero skipped tests. Optional connected instrumentation and physical tests were not executed and are not implied by this PASS.
+
+**Warnings retained:** clang-tidy exited 0, but 1,401 diagnostic warning lines (1,399 unique, zero diagnostic error lines; mostly bounds-access guidelines and include-cleaner), plus one GCC array-bounds warning in std::sort for OmpPath. No complete comparable earlier clang-tidy baseline exists, so do not claim warning-free code or verified zero new warnings. The compare from prior product candidate `39749a1` to `4820fe0` contains only docs and CI workflow changes; no product implementation modified. Independent auditor must inspect these warnings and determine safety/relevance before acceptance; no suppressed or weakened gates. Host sanitized W=10 latency median 734.917 ms and P95 750.234 ms are not physical-device performance results.
+
+Artifact evidence (not release):
+- [Harness evidence ZIP](https://github.com/khanhpn308/dista/actions/runs/51889540629/artifacts/17889887602), SHA-256 verified `2639aadcdaacb35c1c342183af3336ac0983aa8dbad534680cc86a89d43f7534`, expires 2027-01-09.
+- [Diagnostic debug APK ZIP](https://github.com/khanhpn308/dista/actions/runs/51889540629/artifacts/17890106978), SHA-256 verified `49c55d895e83bebc00b203eaf7b534cf5d8dc5a7abd573f4d1bed78d699f17cc`, expires 2027-01-02. APK itself independently hashed `ff2a2b6bf7c2aeef3db8946c37d4d4cdb4d6ee8074f04d2b630a07e08a40bdec`, matches runner hash file. This is a diagnostic artifact, not Stage 4 or GitHub Release.
+- [Raw harness result](evidence/module_c_ci_run_51889540629_result.json), [selected verification evidence including file hashes and actual log excerpts](evidence/module_c_ci_run_51889540629.json).
+
 ## Current decision
 
-**BLOCKED / NO-GO pending completion and inspection of all required gates.** The earlier exact product-code candidate `39749a1` has Python 97/97 and Monte Carlo 700/700 (14/14 NEES) evidence; those results remain historical rather than freshly attributed to the new CI SHA. Native/Android final result on the new CI candidate is not yet known. No independent audit, Stage 4 implementation, device acceptance, publish/release/tag or merge. Resume by checking run #2, downloading actual evidence and recording gate verdicts; fix real defects via the approved plan before proceeding. No premature APK release.
+**Automated gate verification: PASS on exact clean CI candidate `4820fe032376dc04da1a69b54bd374a9f0e1b41a`. Overall release/device acceptance: BLOCKED / NO-GO.** Earlier Monte Carlo 700/700 (14/14 NEES) belongs to exact product SHA `39749a1` and remains historical evidence, not a new run at the CI candidate. The branch's checkpoint-only follow-up is docs-only and does not invalidate tested code; do not bind CI PASS to the later docs SHA.
+
+Next: fresh independent read-only audit of exact CI SHA per `AGENTS.md` and approved Tier 2 plan, including existing C++ warnings and security checks. Only after audit PASS, approve/implement Stage 4 and repeat applicable gates/audit, then physical device verification and owner acceptance. No release, tag, main merge, code edits, pin changes, or duplicate CI run performed in this terminal result update.

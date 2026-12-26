@@ -1,0 +1,360 @@
+{
+  "schema_version": 2,
+  "run_id": "20261226T032035Z-ee5ebb96",
+  "target": "ci",
+  "started_at": "2026-12-26T03:20:35.468352+00:00",
+  "initial_git": {
+    "sha": "4820fe032376dc04da1a69b54bd374a9f0e1b41a",
+    "dirty": false,
+    "porcelain": ""
+  },
+  "profile_sha256": "7d92053d55e99c8a62e9fabd88f396aaf7eca18c0e0ed9a744322df8cdcbf8a0",
+  "gates": [
+    {
+      "stage": "python",
+      "gate": "format_lint",
+      "commands": [
+        {
+          "argv": [
+            "ruff",
+            "format",
+            "--check",
+            "--config",
+            "research/pyproject.toml",
+            "research"
+          ],
+          "log": "python-format_lint-1.log",
+          "status": "PASS",
+          "exit_code": 0,
+          "duration_seconds": 0.033
+        },
+        {
+          "argv": [
+            "ruff",
+            "check",
+            "--config",
+            "research/pyproject.toml",
+            "research"
+          ],
+          "log": "python-format_lint-2.log",
+          "status": "PASS",
+          "exit_code": 0,
+          "duration_seconds": 0.033
+        }
+      ],
+      "test_summary": null,
+      "status": "PASS"
+    },
+    {
+      "stage": "python",
+      "gate": "typecheck",
+      "commands": [
+        {
+          "argv": [
+            "mypy",
+            "--config-file",
+            "research/pyproject.toml",
+            "research/src"
+          ],
+          "log": "python-typecheck-1.log",
+          "status": "PASS",
+          "exit_code": 0,
+          "duration_seconds": 5.128
+        }
+      ],
+      "test_summary": null,
+      "status": "PASS"
+    },
+    {
+      "stage": "python",
+      "gate": "unit_test",
+      "commands": [
+        {
+          "argv": [
+            "python3",
+            "-m",
+            "pytest",
+            "-c",
+            "research/pyproject.toml",
+            "research/tests",
+            "-q",
+            "--junitxml=harness/out/latest-pytest.xml"
+          ],
+          "log": "python-unit_test-1.log",
+          "status": "PASS",
+          "exit_code": 0,
+          "duration_seconds": 14.549
+        }
+      ],
+      "test_summary": {
+        "tests": 97,
+        "failures": 0,
+        "errors": 0,
+        "skipped": 0,
+        "executed": 97,
+        "files": [
+          "harness/out/latest-pytest.xml"
+        ]
+      },
+      "status": "PASS"
+    },
+    {
+      "stage": "native_host",
+      "gate": "format",
+      "commands": [
+        {
+          "argv": [
+            "python3",
+            "harness/scripts/check_cpp_format.py",
+            "native-core",
+            "android/app/src/main/cpp"
+          ],
+          "log": "native_host-format-1.log",
+          "status": "PASS",
+          "exit_code": 0,
+          "duration_seconds": 0.515
+        }
+      ],
+      "test_summary": null,
+      "status": "PASS"
+    },
+    {
+      "stage": "native_host",
+      "gate": "host_test_asan",
+      "commands": [
+        {
+          "argv": [
+            "cmake",
+            "-S",
+            "native-core",
+            "-B",
+            "native-core/build-asan",
+            "-G",
+            "Ninja",
+            "-DCMAKE_BUILD_TYPE=RelWithDebInfo",
+            "-DCMAKE_EXPORT_COMPILE_COMMANDS=ON",
+            "-DDISTA_ENABLE_SANITIZERS=ON"
+          ],
+          "log": "native_host-host_test_asan-1.log",
+          "status": "PASS",
+          "exit_code": 0,
+          "duration_seconds": 18.76
+        },
+        {
+          "argv": [
+            "cmake",
+            "--build",
+            "native-core/build-asan"
+          ],
+          "log": "native_host-host_test_asan-2.log",
+          "status": "PASS",
+          "exit_code": 0,
+          "duration_seconds": 625.391
+        },
+        {
+          "argv": [
+            "./native-core/build-asan/tests/dista_core_tests",
+            "--gtest_output=json:harness/out/latest-gtest.json"
+          ],
+          "log": "native_host-host_test_asan-3.log",
+          "status": "PASS",
+          "exit_code": 0,
+          "duration_seconds": 19.908
+        }
+      ],
+      "test_summary": {
+        "tests": 35,
+        "failures": 0,
+        "errors": 0,
+        "skipped": 0,
+        "executed": 35,
+        "files": [
+          "harness/out/latest-gtest.json"
+        ]
+      },
+      "status": "PASS"
+    },
+    {
+      "stage": "native_host",
+      "gate": "static_analysis",
+      "commands": [
+        {
+          "argv": [
+            "python3",
+            "harness/scripts/run_clang_tidy.py",
+            "native-core/build-asan/compile_commands.json"
+          ],
+          "log": "native_host-static_analysis-1.log",
+          "status": "PASS",
+          "exit_code": 0,
+          "duration_seconds": 266.282
+        }
+      ],
+      "test_summary": null,
+      "status": "PASS"
+    },
+    {
+      "stage": "native_host",
+      "gate": "math_equivalence",
+      "commands": [
+        {
+          "argv": [
+            "./native-core/build-asan/tests/dista_golden_tests",
+            "--gtest_output=json:harness/out/latest-golden.json"
+          ],
+          "log": "native_host-math_equivalence-1.log",
+          "status": "PASS",
+          "exit_code": 0,
+          "duration_seconds": 0.315
+        }
+      ],
+      "test_summary": {
+        "tests": 12,
+        "failures": 0,
+        "errors": 0,
+        "skipped": 0,
+        "executed": 12,
+        "files": [
+          "harness/out/latest-golden.json"
+        ]
+      },
+      "status": "PASS"
+    },
+    {
+      "stage": "android",
+      "gate": "build",
+      "commands": [
+        {
+          "argv": [
+            "./android/gradlew",
+            "-p",
+            "android",
+            ":app:assembleDebug"
+          ],
+          "log": "android-build-1.log",
+          "status": "PASS",
+          "exit_code": 0,
+          "duration_seconds": 154.881
+        }
+      ],
+      "test_summary": null,
+      "status": "PASS"
+    },
+    {
+      "stage": "android",
+      "gate": "android_lint",
+      "commands": [
+        {
+          "argv": [
+            "./android/gradlew",
+            "-p",
+            "android",
+            ":app:lintDebug"
+          ],
+          "log": "android-android_lint-1.log",
+          "status": "PASS",
+          "exit_code": 0,
+          "duration_seconds": 29.05
+        }
+      ],
+      "test_summary": null,
+      "status": "PASS"
+    },
+    {
+      "stage": "android",
+      "gate": "kotlin_static",
+      "commands": [
+        {
+          "argv": [
+            "./android/gradlew",
+            "-p",
+            "android",
+            ":app:detekt",
+            ":app:ktlintCheck"
+          ],
+          "log": "android-kotlin_static-1.log",
+          "status": "PASS",
+          "exit_code": 0,
+          "duration_seconds": 16.681
+        }
+      ],
+      "test_summary": null,
+      "status": "PASS"
+    },
+    {
+      "stage": "android",
+      "gate": "jvm_test",
+      "commands": [
+        {
+          "argv": [
+            "./android/gradlew",
+            "-p",
+            "android",
+            ":app:testDebugUnitTest",
+            "--rerun-tasks"
+          ],
+          "log": "android-jvm_test-1.log",
+          "status": "PASS",
+          "exit_code": 0,
+          "duration_seconds": 9.867
+        }
+      ],
+      "test_summary": {
+        "tests": 7,
+        "failures": 0,
+        "errors": 0,
+        "skipped": 0,
+        "executed": 7,
+        "files": [
+          "android/app/build/test-results/testDebugUnitTest/TEST-com.dista.logger.SessionModelsTest.xml"
+        ]
+      },
+      "status": "PASS"
+    },
+    {
+      "stage": "android",
+      "gate": "elf_16kb",
+      "commands": [
+        {
+          "argv": [
+            ".agents/skills/dista-native-dsp-fusion/scripts/check_16kb_alignment.sh",
+            "android/app/build/outputs/apk/debug/app-debug.apk"
+          ],
+          "log": "android-elf_16kb-1.log",
+          "status": "PASS",
+          "exit_code": 0,
+          "duration_seconds": 1.367
+        }
+      ],
+      "test_summary": null,
+      "status": "PASS"
+    },
+    {
+      "stage": "android",
+      "gate": "security",
+      "commands": [
+        {
+          "argv": [
+            "./android/gradlew",
+            "-p",
+            "android",
+            ":app:lintDebug"
+          ],
+          "log": "android-security-1.log",
+          "status": "PASS",
+          "exit_code": 0,
+          "duration_seconds": 1.226
+        }
+      ],
+      "test_summary": null,
+      "status": "PASS"
+    }
+  ],
+  "status": "PASS",
+  "final_git": {
+    "sha": "4820fe032376dc04da1a69b54bd374a9f0e1b41a",
+    "dirty": false,
+    "porcelain": ""
+  },
+  "finished_at": "2026-12-26T03:39:59.523586+00:00"
+}

@@ -1,0 +1,87 @@
+{
+  "run_id": 51889540629,
+  "job_id": 160427487524,
+  "candidate_sha": "4820fe032376dc04da1a69b54bd374a9f0e1b41a",
+  "artifact_zip_sha256_verified": {
+    "17889887602": "2639aadcdaacb35c1c342183af3336ac0983aa8dbad534680cc86a89d43f7534",
+    "17890106978": "49c55d895e83bebc00b203eaf7b534cf5d8dc5a7abd573f4d1bed78d699f17cc"
+  },
+  "apk_sha256_verified": "ff2a2b6bf7c2aeef3db8946c37d4d4cdb4d6ee8074f04d2b630a07e08a40bdec",
+  "report_files_sha256": {
+    "dista/dista/harness/out/20261226T032035Z-ee5ebb96/result.json": "2b3eb69ffe143f86cfc93d1d74398c73924b2c5f14b49118fd09db77a4fc68b2",
+    "dista/dista/harness/out/latest-pytest.xml": "3f7f46f8e7e2d79215fc35475898a1ffab51d0f357a42380e010ba377d18ef3b",
+    "dista/dista/harness/out/latest-gtest.json": "50f978be2824f32268e7255380d851cd452692feb1a40827d9d9404513003e4e",
+    "dista/dista/harness/out/latest-golden.json": "47037e07b9c7574d358402dcd79a2a61dbc9954dd8c38ae13fad0e80bee08ea0",
+    "dista/dista/android/app/build/test-results/testDebugUnitTest/TEST-com.dista.logger.SessionModelsTest.xml": "45da512f9e9b928c851df258bbb6528ee717d555c42ce5c78b1323296f081e24",
+    "_temp/dista-ci-evidence/doctor.log": "106ea7b911e8bad76eaadac34aeac19bab83adedf67c35df7681408c25409e5c",
+    "_temp/dista-ci-evidence/harness-selftests.log": "194de7663edc7ed1fc4972a274dd07fc91aabbf9a04cda7887b7c113474522f5",
+    "_temp/dista-ci-evidence/provenance.txt": "91b302e5c66fdc3e65a0fd86808f28260bf1530f0156510a9355f9bbf6061ef2",
+    "_temp/dista-ci-evidence/debug-apk.sha256": "7dc7623f3d46129b3604efb76337c9a9ec46446d6fd8bc66b0c9987c1678ab30",
+    "dista/dista/harness/out/20261226T032035Z-ee5ebb96/native_host-host_test_asan-3.log": "e663d35d4953ae8f87b88e48a053a22d575524cc01d860c80b61884639b8685b",
+    "dista/dista/harness/out/20261226T032035Z-ee5ebb96/native_host-math_equivalence-1.log": "a5165c4773e5fe599c75220c4d911b4f9fce55b38f8b57fdb58a1216c0e89610",
+    "dista/dista/harness/out/20261226T032035Z-ee5ebb96/native_host-static_analysis-1.log": "1bbe4e80690c53d11da0b98db7bb635f91824e33cbcd279d9b5d6b34250fd078",
+    "dista/dista/harness/out/20261226T032035Z-ee5ebb96/native_host-host_test_asan-2.log": "79d27f979c736727999cd1b2744f08c9bb247264e492736705ec9c3c6cff8695",
+    "dista/dista/harness/out/20261226T032035Z-ee5ebb96/android-elf_16kb-1.log": "d2ae70a2202536d0d686ea252d2b2972bdb0b1f39de6c5e13a51253457931942",
+    "dista/dista/harness/out/20261226T032035Z-ee5ebb96/android-jvm_test-1.log": "1ccb98f143a4fc6768023beb56c1428e4fc17f062b086010b0acce8e1657ff29"
+  },
+  "verification": {
+    "gate_count": 13,
+    "command_count": 16,
+    "all_gate_commands_equal_profile": true,
+    "clean_initial_final_sha": true,
+    "profile_sha256_matches": true,
+    "raw_test_reports_cross_checked": true,
+    "no_matching_sanitizer_error_in_host_and_golden_logs": true,
+    "warning_lines": 1401,
+    "unique_warning_lines": 1399,
+    "clang_tidy_warnings_by_category": {
+      "misc-include-cleaner": 168,
+      "misc-const-correctness": 60,
+      "cppcoreguidelines-pro-bounds-constant-array-index": 277,
+      "cppcoreguidelines-pro-bounds-avoid-unchecked-container-access": 793,
+      "modernize-use-auto": 42,
+      "modernize-use-nodiscard": 1,
+      "cppcoreguidelines-pro-type-const-cast": 1,
+      "clang-analyzer-security.ArrayBound": 3,
+      "performance-use-std-move": 18,
+      "cppcoreguidelines-avoid-do-while": 1,
+      "clang-analyzer-optin.performance.Padding": 1,
+      "misc-use-internal-linkage": 1,
+      "bugprone-misplaced-widening-cast": 8,
+      "modernize-use-emplace": 4,
+      "modernize-return-braced-init-list": 2,
+      "bugprone-reserved-identifier": 1,
+      "cppcoreguidelines-macro-usage": 1,
+      "bugprone-signed-bitwise": 1,
+      "cppcoreguidelines-avoid-c-arrays,modernize-avoid-c-arrays": 1,
+      "cppcoreguidelines-pro-bounds-array-to-pointer-decay": 3,
+      "cppcoreguidelines-owning-memory": 2,
+      "clang-analyzer-unix.Stream": 3,
+      "bugprone-random-generator-seed": 1,
+      "misc-no-recursion": 3,
+      "cppcoreguidelines-avoid-const-or-ref-data-members": 1,
+      "modernize-min-max-use-initializer-list": 1,
+      "modernize-use-string-view": 3
+    },
+    "warning_review": "Gate exited zero; no complete earlier equivalent clang-tidy baseline, so no claim of zero or no-new-warnings. Product code unchanged relative to previously verified code candidate; independent audit should assess warnings."
+  },
+  "selected_actual_log_evidence": {
+    "doctor": "PYTHON OK: 3.12.16\nFOUND ruff: ruff 0.17.8\nFOUND mypy: mypy 2.5.0 (compiled: yes)\nFOUND pytest: pytest 9.2.0\nFOUND C++ compiler: g++ (Ubuntu 13.3.0-6ubuntu2~24.04.1) 13.3.0\nFOUND cmake: cmake version 4.5.1\nFOUND ninja: 1.13.2.git.kitware.jobserver-pipe-1\nFOUND clang-format: 23.1.8\nFOUND clang-tidy: 23.1.8\nFOUND JDK: openjdk version \"21.0.13.1\" 2026-11-17 LTS\nFOUND SDK platforms;android-37.0\nFOUND SDK build-tools;36.0.0\nFOUND SDK ndk;29.0.14206865\nFOUND SDK cmake;3.31.6\nFOUND SDK platform-tools\nFOUND SDK cmake: cmake version 3.31.6\nFOUND SDK ninja: 1.12.1\nFOUND adb: Android Debug Bridge version 1.0.41\nFOUND Gradle Wrapper: 9.6.0\nCATALOG CHECK OK: android/gradle/libs.versions.toml matches pinned profile versions\nDOCTOR PASS\n",
+    "selftests_tail": "test_valid_profile (test_runner.RunnerValidationTests.test_valid_profile) ... ok\n\n----------------------------------------------------------------------\nRan 27 tests in 1.974s\n\nOK\nBLOCKED: harness/out/20261226T032030Z-288f3aa9/result.json",
+    "provenance": "commit=4820fe032376dc04da1a69b54bd374a9f0e1b41a\nref=refs/heads/feat/module-c-swf-backend\nrun_id=51889540629\nrun_attempt=1\n7d92053d55e99c8a62e9fabd88f396aaf7eca18c0e0ed9a744322df8cdcbf8a0  harness/profile.json\n",
+    "apk_hash_file": "ff2a2b6bf7c2aeef3db8946c37d4d4cdb4d6ee8074f04d2b630a07e08a40bdec  android/app/build/outputs/apk/debug/app-debug.apk\n",
+    "host_test_tail": "[ RUN      ] ModuleCTest.ModuleC_LatencyBenchmarkW10\n[BENCH W=10 dim=154] median_ms=734.917 p95_ms=750.234\n[       OK ] ModuleCTest.ModuleC_LatencyBenchmarkW10 (18566 ms)\n[----------] 10 tests from ModuleCTest (19283 ms total)\n\n[----------] Global test environment tear-down\n[==========] 35 tests from 14 test suites ran. (19731 ms total)\n[  PASSED  ] 35 tests.",
+    "golden_tail": "[ RUN      ] ModuleCGolden.AdaptiveEskf\n[GOLDEN modC_eskf] max_abs=1.4988e-15 max_rel=1.56984e-10\n[       OK ] ModuleCGolden.AdaptiveEskf (11 ms)\n[----------] 5 tests from ModuleCGolden (152 ms total)\n\n[----------] Global test environment tear-down\n[==========] 12 tests from 3 test suites ran. (218 ms total)\n[  PASSED  ] 12 tests.",
+    "elf_16kb": "ZIPALIGN 16KB OK: android/app/build/outputs/apk/debug/app-debug.apk\nALIGNED (16KB+): android/app/build/outputs/apk/debug/app-debug.apk::lib/arm64-v8a/libandroidx.graphics.path.so\nALIGNED (16KB+): android/app/build/outputs/apk/debug/app-debug.apk::lib/arm64-v8a/liboboe.so\nALIGNED (16KB+): android/app/build/outputs/apk/debug/app-debug.apk::lib/arm64-v8a/libdista_logger_jni.so\nALIGNED (16KB+): android/app/build/outputs/apk/debug/app-debug.apk::lib/arm64-v8a/libc++_shared.so\n",
+    "clang_tidy_examples": [
+      "/home/runner/work/dista/dista/native-core/src/sonar_dsp.cpp:13:1: warning: included header numeric is not used directly [misc-include-cleaner]",
+      "/home/runner/work/dista/dista/native-core/src/sonar_dsp.cpp:36:7: warning: no header providing \"pffft_aligned_free\" is directly included [misc-include-cleaner]",
+      "/home/runner/work/dista/dista/native-core/src/sonar_dsp.cpp:53:15: warning: no header providing \"pffft_aligned_malloc\" is directly included [misc-include-cleaner]",
+      "/home/runner/work/dista/dista/native-core/src/sonar_dsp.cpp:88:3: warning: variable 'push_range' of type '(lambda at /home/runner/work/dista/dista/native-core/src/sonar_dsp.cpp:88:21)' can be declared 'const' [misc-const-correctness]",
+      "/home/runner/work/dista/dista/native-core/src/sonar_dsp.cpp:104:3: warning: variable 'compute_median' of type '(lambda at /home/runner/work/dista/dista/native-core/src/sonar_dsp.cpp:104:25)' can be declared 'const' [misc-const-correctness]"
+    ],
+    "compiler_warning_lines": [
+      "/usr/include/c++/13/bits/stl_algo.h:1859:32: warning: array subscript 16 is outside array bounds of \u2018std::array<dista::dsp::OmpPath, 4> [1]\u2019 [-Warray-bounds=]"
+    ]
+  }
+}
