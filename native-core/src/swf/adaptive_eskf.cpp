@@ -17,6 +17,38 @@ namespace {
 
 constexpr double kNsPerSec = 1.0e9;
 constexpr double kMinCov2x2Eval = 1.0e-18;
+// Same relative eigen noise floor as the SWF information eigendecomposition.
+constexpr double kCovRelTol = 1.0e-13;
+
+template <int N>
+bool CovarianceIsValid(const Eigen::Matrix<double, N, N>& cov) {
+  if (!cov.allFinite()) {
+    return false;
+  }
+  const double tol = kCovRelTol * cov.cwiseAbs().maxCoeff();
+  if ((cov - cov.transpose()).cwiseAbs().maxCoeff() > tol) {
+    return false;
+  }
+  const Eigen::Matrix<double, N, N> symmetric = 0.5 * (cov + cov.transpose());
+  Eigen::SelfAdjointEigenSolver<Eigen::Matrix<double, N, N>> solver(symmetric,
+                                                                    Eigen::EigenvaluesOnly);
+  return solver.info() == Eigen::Success && solver.eigenvalues().minCoeff() >= -tol;
+}
+
+bool AdvanceTimestamp(std::int64_t current, double dt_s, std::int64_t* next) {
+  const double rounded = std::round(dt_s * kNsPerSec);
+  // int64 max rounds up to 2^63 as double: the upper bound is exclusive.
+  if (!std::isfinite(rounded) || rounded < 0.0 ||
+      rounded >= static_cast<double>(std::numeric_limits<std::int64_t>::max())) {
+    return false;
+  }
+  const auto increment = static_cast<std::int64_t>(rounded);
+  if (increment > std::numeric_limits<std::int64_t>::max() - current) {
+    return false;
+  }
+  *next = current + increment;
+  return true;
+}
 
 template <int N>
 void SymmetrizeFixed(Eigen::Matrix<double, N, N>* mat) {
@@ -74,6 +106,7 @@ bool AdaptiveEskf::Init(const EskfConfig& cfg) {
   clone_active_ = false;
   has_last_acoustic_ = false;
   last_acoustic_t_ns_ = 0;
+  last_seen_acoustic_t_ns_ = -1;
   last_acoustic_tau_s_ = 0.0;
   last_acoustic_accepted_ = false;
   last_visual_inliers_ = 0;
@@ -116,15 +149,19 @@ bool AdaptiveEskf::Initialize(const vio::PoseState& init_state, const PlaneState
   if (ws_ == nullptr) {
     return false;
   }
-  if (!init_state.IsFinite() || !init_plane.IsValid() || !std::isfinite(init_dt_clock_s)) {
+  if (t_ns < 0 || !init_state.IsFinite() || !init_plane.IsValid() ||
+      !std::isfinite(init_dt_clock_s)) {
     return false;
   }
 
   Eigen::Matrix<double, kEskfDim, kEskfDim> cov;
   if (cov_19x19 == nullptr) {
     cov = BuildDefaultCovariance();
+    if (!cov.allFinite()) {
+      return false;
+    }
   } else {
-    if (!cov_19x19->allFinite()) {
+    if (!CovarianceIsValid(*cov_19x19)) {
       return false;
     }
     cov = *cov_19x19;
@@ -144,6 +181,7 @@ bool AdaptiveEskf::Initialize(const vio::PoseState& init_state, const PlaneState
   p_clone_.setZero();
   has_last_acoustic_ = false;
   last_acoustic_t_ns_ = 0;
+  last_seen_acoustic_t_ns_ = -1;
   last_acoustic_tau_s_ = 0.0;
   last_acoustic_accepted_ = false;
   last_visual_inliers_ = 0;
@@ -162,6 +200,10 @@ bool AdaptiveEskf::PredictFromImuSample(const Eigen::Vector3d& gyro_rad_s,
     return false;
   }
 
+  std::int64_t next_timestamp = 0;
+  if (!AdvanceTimestamp(timestamp_ns_, dt_s, &next_timestamp)) {
+    return false;
+  }
   const ImuNoiseConfig& imu_cfg = cfg_.swf.imu;
   const Eigen::Vector3d g_w = imu_cfg.GravityWorldMS2();
   const Eigen::Matrix3d r_old = state_.rotation_wb;
@@ -246,17 +288,22 @@ bool AdaptiveEskf::PredictFromImuSample(const Eigen::Vector3d& gyro_rad_s,
   state_.rotation_wb = r_new;
   state_.position_w_m = p_new;
   state_.velocity_w_m_s = v_new;
-  timestamp_ns_ += static_cast<std::int64_t>(std::llround(dt_s * kNsPerSec));
+  timestamp_ns_ = next_timestamp;
   return true;
 }
 
 bool AdaptiveEskf::PredictFromPreintegration(const vio::ImuPreintegrationResult& preint) {
-  if (!initialized_ || !PreintIsFinite(preint) || preint.dt_ij_s < 0.0) {
+  if (!initialized_ || !PreintIsFinite(preint) || preint.dt_ij_s < 0.0 ||
+      !CovarianceIsValid(preint.covariance_15x15)) {
     return false;
   }
   const double dt = preint.dt_ij_s;
   if (dt == 0.0) {
     return true;
+  }
+  std::int64_t next_timestamp = 0;
+  if (!AdvanceTimestamp(timestamp_ns_, dt, &next_timestamp)) {
+    return false;
   }
 
   const Eigen::Vector3d g_w = cfg_.swf.imu.GravityWorldMS2();
@@ -331,7 +378,7 @@ bool AdaptiveEskf::PredictFromPreintegration(const vio::ImuPreintegrationResult&
   state_.rotation_wb = r_new;
   state_.velocity_w_m_s = v_new;
   state_.position_w_m = p_new;
-  timestamp_ns_ += static_cast<std::int64_t>(std::llround(dt * kNsPerSec));
+  timestamp_ns_ = next_timestamp;
   return true;
 }
 
@@ -666,8 +713,14 @@ int AdaptiveEskf::UpdateVisual(const VisualObservation* observations, std::size_
 bool AdaptiveEskf::UpdateAcoustic(const AcousticPacket& packet, double dt_ak_s,
                                   const Eigen::Vector3d& gyro_meas_rad_s) {
   if (!initialized_ || !gyro_meas_rad_s.allFinite() || !packet.IsValid()) {
+    last_acoustic_accepted_ = false;
     return false;
   }
+  if (packet.timestamp_boottime_ns <= last_seen_acoustic_t_ns_) {
+    last_acoustic_accepted_ = false;
+    return false;
+  }
+  last_seen_acoustic_t_ns_ = packet.timestamp_boottime_ns;
   if (!packet.is_unclipped || packet.num_candidates == 0U || !std::isfinite(dt_ak_s)) {
     last_acoustic_accepted_ = false;
     return false;

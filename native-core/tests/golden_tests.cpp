@@ -1110,6 +1110,7 @@ void CheckPlaneState(const dista::swf::PlaneState& actual, const JsonValue& exp,
 void CheckSwfEstimate(const dista::swf::SwfEstimate& actual, const JsonValue& exp, double atol,
                       double rtol, double* max_abs, double* max_rel, const char* label) {
   EXPECT_EQ(actual.initialized, exp.At("initialized").AsBool()) << label;
+  EXPECT_EQ(actual.distance_valid, exp.At("distance_valid").AsBool()) << label;
   EXPECT_EQ(actual.timestamp_boottime_ns, exp.At("timestamp_boottime_ns").AsInt64()) << label;
   EXPECT_EQ(actual.acoustic_accepted, exp.At("acoustic_accepted").AsBool()) << label;
   EXPECT_EQ(actual.visual_inliers, exp.At("visual_inliers").AsInt()) << label;

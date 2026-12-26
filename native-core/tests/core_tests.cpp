@@ -9,9 +9,11 @@
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <iostream>
 #include <limits>
+#include <memory>
 #include <random>
 #include <stdexcept>
 #include <thread>
@@ -30,7 +32,10 @@
 #include "dista/vio/camera_model.hpp"
 
 #if defined(__SANITIZE_ADDRESS__) || (defined(__has_feature) && __has_feature(address_sanitizer))
-extern "C" std::size_t __sanitizer_get_current_allocated_bytes();
+// GCC libasan exports this API but does not ship allocator_interface.h.
+extern "C" int __sanitizer_install_malloc_and_free_hooks(void (*malloc_hook)(const volatile void*,
+                                                                             std::size_t),
+                                                         void (*free_hook)(const volatile void*));
 #define DISTA_HAVE_ASAN_ALLOCATOR 1
 #endif
 #include "dista/vio/imu_preintegration.hpp"
@@ -41,6 +46,17 @@ extern "C" std::size_t __sanitizer_get_current_allocated_bytes();
 #include "dista/vio/vision_klt.hpp"
 
 namespace {
+
+#if defined(DISTA_HAVE_ASAN_ALLOCATOR)
+std::atomic<std::size_t> allocation_events{0U};
+
+void CountAllocation(const volatile void*, std::size_t) {
+  allocation_events.fetch_add(1U, std::memory_order_relaxed);
+}
+
+void IgnoreFree(const volatile void*) {}
+
+#endif
 
 TEST(ChirpGeneratorTest, RejectsInvalidConfig) {
   dista::dsp::ChirpConfig bad;
@@ -214,8 +230,13 @@ TEST(SpscRingBufferTest, PreservesOrderUnderConcurrentProducerConsumer) {
 }
 
 TEST(WavWriterTest, WritesValidFloat32RiffHeaderAndSamples) {
-  char path_tmpl[] = "/tmp/dista_wav_test_XXXXXX";
-  const int raw_fd = ::mkstemp(path_tmpl);
+  struct TempPath {
+    std::array<char, sizeof("/tmp/dista_wav_test_XXXXXX")> path{"/tmp/dista_wav_test_XXXXXX"};
+    ~TempPath() {
+      ::unlink(path.data());
+    }
+  } temp;
+  const int raw_fd = ::mkstemp(temp.path.data());
   ASSERT_GE(raw_fd, 0);
 
   const std::array<float, 4> samples = {0.0F, 0.25F, -0.5F, 0.75F};
@@ -228,10 +249,12 @@ TEST(WavWriterTest, WritesValidFloat32RiffHeaderAndSamples) {
     ASSERT_TRUE(writer.Finish());  // idempotent
   }
 
-  FILE* fp = std::fopen(path_tmpl, "rb");
+  const auto close_file = [](FILE* file) { std::fclose(file); };
+  const std::unique_ptr<FILE, decltype(close_file)> fp(std::fopen(temp.path.data(), "rb"),
+                                                       close_file);
   ASSERT_NE(fp, nullptr);
   std::array<std::uint8_t, 44U> header{};
-  ASSERT_EQ(std::fread(header.data(), 1U, header.size(), fp), header.size());
+  ASSERT_EQ(std::fread(header.data(), 1U, header.size(), fp.get()), header.size());
   EXPECT_EQ(std::memcmp(header.data(), "RIFF", 4U), 0);
   EXPECT_EQ(std::memcmp(header.data() + 8U, "WAVEfmt ", 8U), 0);
   std::uint16_t audio_fmt = 0U;
@@ -242,9 +265,8 @@ TEST(WavWriterTest, WritesValidFloat32RiffHeaderAndSamples) {
   EXPECT_EQ(data_bytes, samples.size() * sizeof(float));
 
   std::array<float, 4> read_back{};
-  ASSERT_EQ(std::fread(read_back.data(), sizeof(float), read_back.size(), fp), read_back.size());
-  std::fclose(fp);
-  ::unlink(path_tmpl);
+  ASSERT_EQ(std::fread(read_back.data(), sizeof(float), read_back.size(), fp.get()),
+            read_back.size());
 
   for (std::size_t i = 0; i < samples.size(); ++i) {
     EXPECT_FLOAT_EQ(read_back[i], samples[i]);
@@ -2399,6 +2421,151 @@ TEST(ModuleCTest, RejectNonMonotonicIngressAndRetainLastEstimate) {
   EXPECT_EQ(backend.WindowSize(), 3);
 }
 
+TEST(ModuleCTest, AcousticReplayRejectsAndFreshRecovers) {
+  dista::swf::SwfConfig cfg;
+  cfg.r_bc = Eigen::Matrix3d::Identity();
+  cfg.window_size = 3;
+  dista::swf::PlaneState plane;
+  plane.normal_w = Eigen::Vector3d(0.0, 0.0, 1.0);
+  ASSERT_TRUE(dista::vio::S2TangentBasis(plane.normal_w, &plane.basis_bn));
+  plane.d_m = 2.0;
+  dista::vio::PoseState state;
+  dista::swf::SwfBackend swf;
+  dista::swf::SwfEstimate est;
+  ASSERT_TRUE(swf.Init(cfg));
+  ASSERT_TRUE(swf.InitializeStatic(state, plane, 100, 10, 0.0, true,
+                                   cfg.init_normal_prior_sigma_rad, 0.05, &est));
+  dista::swf::EskfConfig ecfg;
+  ecfg.swf = cfg;
+  dista::swf::AdaptiveEskf eskf;
+  dista::swf::EskfEstimate eest;
+  ASSERT_TRUE(eskf.Init(ecfg));
+  ASSERT_TRUE(eskf.Initialize(state, plane, 100, 0.0, nullptr, &eest));
+  dista::swf::KeyframeInput frame;
+  frame.has_acoustic_packet = true;
+  frame.acoustic_packet.num_candidates = 1U;
+  frame.acoustic_packet.has_temperature = true;
+  frame.acoustic_packet.temperature_c = 25.0;
+  frame.acoustic_packet.candidates.at(0) = {
+      std::hypot(0.14, 4.0) / dista::swf::SpeedOfSoundMps(25.0), 25.0, 0.0};
+  const std::array<std::int64_t, 6> times{200, 200, 150, 500, 500, 700};
+  for (std::size_t i = 0; i < times.size(); ++i) {
+    frame.frame_id = 11 + static_cast<std::int64_t>(i);
+    frame.timestamp_boottime_ns = 200 + 100 * static_cast<std::int64_t>(i);
+    frame.acoustic_packet.timestamp_boottime_ns = times.at(i);
+    frame.acoustic_packet.is_unclipped = i != 3;
+    const bool expected = i == 0 || i == 5;
+    ASSERT_TRUE(swf.ProcessKeyframe(frame, &est));
+    EXPECT_EQ(est.acoustic_accepted, expected);
+    const auto cov_before = eest.covariance_19x19;
+    EXPECT_EQ(eskf.UpdateAcoustic(frame.acoustic_packet, 0.0, Eigen::Vector3d::Zero()), expected);
+    ASSERT_TRUE(eskf.CurrentEstimate(&eest));
+    if (!expected) {
+      EXPECT_TRUE(eest.covariance_19x19.isApprox(cov_before, 0.0));
+    }
+  }
+  ASSERT_TRUE(swf.PartialReset(dista::swf::ResetReason::kFrontendFlag, nullptr, nullptr));
+  frame.frame_id = 17;
+  frame.timestamp_boottime_ns = 800;
+  ASSERT_TRUE(swf.ProcessKeyframe(frame, &est));
+  EXPECT_FALSE(est.acoustic_accepted);
+}
+
+TEST(ModuleCTest, DisconnectedDistanceInvalidAndRecovers) {
+  dista::swf::SwfConfig cfg;
+  cfg.r_bc = Eigen::Matrix3d::Identity();
+  cfg.window_size = 3;
+  dista::swf::PlaneState plane;
+  plane.normal_w = Eigen::Vector3d(0.0, 0.0, 1.0);
+  ASSERT_TRUE(dista::vio::S2TangentBasis(plane.normal_w, &plane.basis_bn));
+  plane.d_m = 2.0;
+  dista::vio::PoseState state;
+  dista::swf::SwfBackend swf;
+  dista::swf::SwfEstimate est;
+  ASSERT_TRUE(swf.Init(cfg));
+  ASSERT_TRUE(swf.InitializeStatic(state, plane, 100, 10, 0.0, true,
+                                   cfg.init_normal_prior_sigma_rad, 0.05, &est));
+  ASSERT_TRUE(est.distance_valid);
+  const double initial_sigma = est.sigma_d_m;
+  dista::swf::KeyframeInput frame;
+  for (std::int64_t id = 11; id <= 15; ++id) {
+    frame.frame_id = id;
+    frame.timestamp_boottime_ns = 100 * (id - 9);
+    ASSERT_TRUE(swf.ProcessKeyframe(frame, &est));
+    EXPECT_FALSE(est.distance_valid);
+    EXPECT_DOUBLE_EQ(est.sigma_d_m, initial_sigma);
+  }
+  frame.frame_id = 16;
+  frame.timestamp_boottime_ns = 800;
+  frame.is_keyframe = false;
+  ASSERT_TRUE(swf.ProcessKeyframe(frame, &est));
+  frame.frame_id = 17;
+  frame.timestamp_boottime_ns = 900;
+  frame.is_keyframe = true;
+  ASSERT_TRUE(swf.ProcessKeyframe(frame, &est));
+  EXPECT_EQ(est.margin_strategy, dista::swf::MarginStrategy::kMarginSecondNew);
+  EXPECT_FALSE(est.distance_valid);
+  EXPECT_DOUBLE_EQ(est.sigma_d_m, initial_sigma);
+  frame.frame_id = 18;
+  frame.timestamp_boottime_ns = 1000;
+  frame.has_acoustic_packet = true;
+  frame.acoustic_packet.timestamp_boottime_ns = 1000;
+  frame.acoustic_packet.num_candidates = 1U;
+  frame.acoustic_packet.has_temperature = true;
+  frame.acoustic_packet.temperature_c = 25.0;
+  frame.acoustic_packet.candidates.at(0) = {
+      std::hypot(0.14, 4.0) / dista::swf::SpeedOfSoundMps(25.0), 25.0, 0.0};
+  ASSERT_TRUE(swf.ProcessKeyframe(frame, &est));
+  EXPECT_TRUE(est.acoustic_accepted);
+  EXPECT_TRUE(est.distance_valid);
+  EXPECT_GT(est.sigma_d_m, 0.0);
+}
+
+TEST(ModuleCTest, EskfInvalidTimeAndCovarianceDoNotMutate) {
+  dista::swf::EskfConfig cfg;
+  dista::swf::AdaptiveEskf eskf;
+  dista::swf::EskfEstimate est;
+  dista::vio::PoseState state;
+  dista::swf::PlaneState plane;
+  plane.normal_w = Eigen::Vector3d(0.0, 0.0, 1.0);
+  ASSERT_TRUE(dista::vio::S2TangentBasis(plane.normal_w, &plane.basis_bn));
+  plane.d_m = 2.0;
+  ASSERT_TRUE(eskf.Init(cfg));
+  ASSERT_TRUE(eskf.Initialize(state, plane, 100, 0.0, nullptr, &est));
+  const auto original = est;
+  Eigen::Matrix<double, dista::swf::kEskfDim, dista::swf::kEskfDim> bad_cov =
+      -Eigen::Matrix<double, dista::swf::kEskfDim, dista::swf::kEskfDim>::Identity();
+  EXPECT_FALSE(eskf.Initialize(state, plane, -1, 0.0, nullptr, &est));
+  EXPECT_FALSE(eskf.Initialize(state, plane, 200, 0.0, &bad_cov, &est));
+  bad_cov.setIdentity();
+  bad_cov(0, 1) = 0.5;
+  EXPECT_FALSE(eskf.Initialize(state, plane, 200, 0.0, &bad_cov, &est));
+  ASSERT_TRUE(eskf.CurrentEstimate(&est));
+  EXPECT_EQ(est.timestamp_boottime_ns, original.timestamp_boottime_ns);
+  EXPECT_TRUE(est.covariance_19x19.isApprox(original.covariance_19x19, 0.0));
+  dista::vio::ImuPreintegrationResult preint;
+  preint.imu_valid = true;
+  preint.dt_ij_s = 0.1;
+  preint.covariance_15x15.setIdentity();
+  preint.covariance_15x15 *= -1.0;
+  EXPECT_FALSE(eskf.PredictFromPreintegration(preint));
+  ASSERT_TRUE(eskf.CurrentEstimate(&est));
+  EXPECT_EQ(est.timestamp_boottime_ns, original.timestamp_boottime_ns);
+  EXPECT_TRUE(est.covariance_19x19.isApprox(original.covariance_19x19, 0.0));
+  preint.covariance_15x15.setIdentity();
+  EXPECT_TRUE(eskf.PredictFromPreintegration(preint));
+  ASSERT_TRUE(eskf.CurrentEstimate(&est));
+  EXPECT_GT(est.timestamp_boottime_ns, original.timestamp_boottime_ns);
+  ASSERT_TRUE(eskf.Initialize(state, plane, std::numeric_limits<std::int64_t>::max() - 1, 0.0,
+                              nullptr, &est));
+  EXPECT_FALSE(eskf.PredictFromImuSample(Eigen::Vector3d::Zero(), Eigen::Vector3d::Zero(), 1e-6));
+  ASSERT_TRUE(eskf.CurrentEstimate(&est));
+  EXPECT_EQ(est.timestamp_boottime_ns, std::numeric_limits<std::int64_t>::max() - 1);
+  EXPECT_TRUE(eskf.PredictFromImuSample(Eigen::Vector3d::Zero(), Eigen::Vector3d::Zero(), 1e-9));
+  ASSERT_TRUE(eskf.CurrentEstimate(&est));
+  EXPECT_EQ(est.timestamp_boottime_ns, std::numeric_limits<std::int64_t>::max());
+}
+
 TEST(ModuleCTest, ModuleC_ZeroHeapAllocationHotLoop) {
 #if defined(DISTA_HAVE_ASAN_ALLOCATOR)
   dista::swf::SwfConfig cfg;
@@ -2432,7 +2599,7 @@ TEST(ModuleCTest, ModuleC_ZeroHeapAllocationHotLoop) {
   kf.acoustic_packet.has_temperature = true;
   kf.acoustic_packet.temperature_c = 25.0;
   kf.acoustic_packet.num_candidates = 1U;
-  kf.acoustic_packet.candidates[0] = {2.0 * plane.d_m / c, 25.0, 0.0};
+  kf.acoustic_packet.candidates[0] = {std::hypot(0.14, 2.0 * plane.d_m) / c, 25.0, 0.0};
   kf.num_visual_obs = 4U;
   for (std::size_t i = 0U; i < 4U; ++i) {
     kf.visual_obs[i].track_id = static_cast<std::int64_t>(i + 1U);
@@ -2451,9 +2618,19 @@ TEST(ModuleCTest, ModuleC_ZeroHeapAllocationHotLoop) {
     kf.ref_frame_id = k - 1;
     kf.acoustic_packet.timestamp_boottime_ns = kf.timestamp_boottime_ns;
     ASSERT_TRUE(swf.ProcessKeyframe(kf, &est));
+    ASSERT_TRUE(est.acoustic_accepted);
   }
 
-  const std::size_t bytes_before_swf = __sanitizer_get_current_allocated_bytes();
+  ASSERT_GT(__sanitizer_install_malloc_and_free_hooks(CountAllocation, IgnoreFree), 0);
+  const auto before_control = allocation_events.load(std::memory_order_relaxed);
+  auto* control = static_cast<unsigned char*>(std::malloc(32U));
+  ASSERT_NE(control, nullptr);
+  volatile unsigned char* observed = control;
+  *observed = 1U;
+  std::free(control);
+  ASSERT_GT(allocation_events.load(std::memory_order_relaxed), before_control);
+
+  const auto before_swf = allocation_events.load(std::memory_order_relaxed);
   for (int k = 7; k <= 12; ++k) {
     kf.frame_id = k;
     kf.timestamp_boottime_ns = 1000000000LL + k * 50000000LL;
@@ -2461,21 +2638,21 @@ TEST(ModuleCTest, ModuleC_ZeroHeapAllocationHotLoop) {
     kf.ref_frame_id = k - 1;
     kf.acoustic_packet.timestamp_boottime_ns = kf.timestamp_boottime_ns;
     ASSERT_TRUE(swf.ProcessKeyframe(kf, &est));
+    ASSERT_TRUE(est.acoustic_accepted);
   }
-  const std::size_t bytes_after_swf = __sanitizer_get_current_allocated_bytes();
-  EXPECT_EQ(bytes_after_swf, bytes_before_swf);
+  EXPECT_EQ(allocation_events.load(std::memory_order_relaxed), before_swf);
 
-  const std::size_t bytes_before_eskf = __sanitizer_get_current_allocated_bytes();
+  const auto before_eskf = allocation_events.load(std::memory_order_relaxed);
   for (int k = 0; k < 5; ++k) {
     ASSERT_TRUE(eskf.PredictFromImuSample(Eigen::Vector3d::Zero(),
                                           Eigen::Vector3d(0.0, 0.0, 9.80665), 0.01));
     ASSERT_TRUE(eskf.ClonePose());
-    (void)eskf.UpdateVisual(kf.visual_obs.data(), 4U);
+    ASSERT_GT(eskf.UpdateVisual(kf.visual_obs.data(), 4U), 0);
     eskf.MarginalizeClone();
-    (void)eskf.UpdateAcoustic(kf.acoustic_packet, 0.0, Eigen::Vector3d::Zero());
+    kf.acoustic_packet.timestamp_boottime_ns = 1010000000LL + k * 10000000LL;
+    ASSERT_TRUE(eskf.UpdateAcoustic(kf.acoustic_packet, 0.0, Eigen::Vector3d::Zero()));
   }
-  const std::size_t bytes_after_eskf = __sanitizer_get_current_allocated_bytes();
-  EXPECT_EQ(bytes_after_eskf, bytes_before_eskf);
+  EXPECT_EQ(allocation_events.load(std::memory_order_relaxed), before_eskf);
 #else
   GTEST_SKIP() << "ASan allocator interface unavailable in non-ASan build";
 #endif

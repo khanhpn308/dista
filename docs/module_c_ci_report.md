@@ -46,3 +46,8 @@ Next at time of Run #2 terminal verification: independent read-only audit of exa
 ## Independent audit follow-up — 2026-12-26
 
 **FAIL on exact candidate `4820fe032376dc04da1a69b54bd374a9f0e1b41a`**, despite the preserved automated CI PASS above. Independent reader identified 2 P1, 2 P2 and 1 P3. P1 duplicate/backward acoustic data replay and P1 lost global-only FEJ prior / false zero distance uncertainty independently reproduced, confirmed by separate coordinator probes in Python and local C++ diagnosis (ASan/UBSan retained, LSan ptrace exit 1; not new CI evidence). [Full independent audit](module_c_independent_audit.md) · [Selected diagnostics](evidence/module_c_audit_probes_20261226.md) · [Cycle 1 remediation plan](PLAN_module_c_audit_remediation.md). No waiver. Tier 2 concrete plan approval pending before source changes; no new candidate/run yet. Stage 4 and device/Release remain BLOCKED.
+
+
+## Remediation cycle 1 — pending fresh CI
+
+The owner approved the concrete Tier 2 remediation plan. A new product candidate is prepared to address F-01–F-05 on the same feature branch; the previous CI PASS and audit FAIL above remain historical, not a new CI result. [Cycle 1 report](module_c_audit_remediation_report.md) · [Local diagnostics](evidence/module_c_audit_remediation_cycle1_20261226.md). Full unchanged CI must run on the new clean exact SHA; verdict **BLOCKED** until terminal result, logs, artifacts and warning comparison are verified. No independent audit, heavy MC, Stage 4 or release authorization inferred from this implementation.

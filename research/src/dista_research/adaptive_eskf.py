@@ -58,6 +58,30 @@ _STATE_DIM_19 = 19
 _STATE_DIM_25 = 25
 _D_PERP_SUB_IDX: tuple[int, ...] = (0, 1, 2, 3, 4, 5, 15, 16, 17)
 _ZERO_VEC3 = np.zeros(3, dtype=np.float64)
+_MAX_TIMESTAMP_NS = (1 << 63) - 1
+# Same relative eigen noise floor as the SWF information eigendecomposition.
+_COV_REL_TOL = 1.0e-13
+
+
+def _covariance_valid(mat: Float64Array, dim: int) -> bool:
+    if mat.shape != (dim, dim) or not np.all(np.isfinite(mat)):
+        return False
+    tol = _COV_REL_TOL * float(np.max(np.abs(mat)))
+    if np.max(np.abs(mat - mat.T)) > tol:
+        return False
+    return bool(np.linalg.eigvalsh(_symmetrize(mat))[0] >= -tol)
+
+
+def _advanced_timestamp(timestamp_ns: int, dt_s: float) -> int:
+    ns = dt_s * 1.0e9
+    if not math.isfinite(ns) or ns < 0.0:
+        raise ValueError("Invalid timestamp increment")
+    # Match C++ round-to-nearest, ties away from zero, without overflowing int64.
+    whole = math.floor(ns)
+    increment = whole + int(ns - whole >= 0.5)
+    if increment > _MAX_TIMESTAMP_NS - timestamp_ns:
+        raise ValueError("Timestamp increment would overflow int64")
+    return timestamp_ns + increment
 
 
 def _symmetrize(mat: Float64Array) -> Float64Array:
@@ -91,6 +115,7 @@ class AdaptiveEskf:
         self._p_clone: Float64Array | None = None
 
         self._last_acoustic_t_ns: int | None = None
+        self._last_seen_acoustic_t_ns: int | None = None
         self._last_acoustic_tau_s: float | None = None
         self._last_acoustic_accepted: bool = False
         self._last_visual_inliers: int = 0
@@ -229,14 +254,18 @@ class AdaptiveEskf:
         cov_19x19: Float64Array | None = None,
     ) -> EskfEstimate:
         """Initialize nominal state, plane, clock offset, and 19x19 error covariance."""
+        if not 0 <= t_ns <= _MAX_TIMESTAMP_NS:
+            raise ValueError("Initial timestamp must be non-negative int64")
         if not math.isfinite(init_dt_clock_s):
             raise ValueError("init_dt_clock_s must be finite")
         if cov_19x19 is None:
             cov = self._build_default_covariance()
+            if not np.all(np.isfinite(cov)):
+                raise ValueError("Default covariance must be finite")
         else:
             cov_arr = np.asarray(cov_19x19, dtype=np.float64)
-            if cov_arr.shape != (_STATE_DIM_19, _STATE_DIM_19) or not np.all(np.isfinite(cov_arr)):
-                raise ValueError("cov_19x19 must be a finite (19, 19) matrix")
+            if not _covariance_valid(cov_arr, _STATE_DIM_19):
+                raise ValueError("cov_19x19 must be finite, symmetric and PSD")
             cov = _symmetrize(cov_arr.copy())
 
         self._r = np.asarray(init_state.rotation_wb, dtype=np.float64).copy()
@@ -257,6 +286,7 @@ class AdaptiveEskf:
         self._r_clone = None
         self._p_clone = None
         self._last_acoustic_t_ns = None
+        self._last_seen_acoustic_t_ns = None
         self._last_acoustic_tau_s = None
         self._last_acoustic_accepted = False
         self._last_visual_inliers = 0
@@ -280,6 +310,7 @@ class AdaptiveEskf:
         if not math.isfinite(dt_s) or dt_s <= 0.0:
             raise ValueError("dt_s must be finite and positive")
 
+        next_timestamp = _advanced_timestamp(self._timestamp_ns, dt_s)
         imu_cfg = self.cfg.swf.imu
         g_w = imu_cfg.gravity_world_m_s2
         r_old = self._r
@@ -294,10 +325,9 @@ class AdaptiveEskf:
         dt2 = dt_s * dt_s
 
         acc_w = r_old @ acc_hat + g_w
-        self._p_vec = p_old + v_old * dt_s + 0.5 * acc_w * dt2
-        self._v = v_old + acc_w * dt_s
-        self._r = r_old @ d_r
-        self._timestamp_ns += round(dt_s * 1e9)
+        p_new = p_old + v_old * dt_s + 0.5 * acc_w * dt2
+        v_new = v_old + acc_w * dt_s
+        r_new = r_old @ d_r
 
         dim = self._p.shape[0]
         eye3 = np.eye(3, dtype=np.float64)
@@ -329,7 +359,11 @@ class AdaptiveEskf:
 
         q_proc = np.zeros((dim, dim), dtype=np.float64)
         q_proc[:_STATE_DIM_19, :_STATE_DIM_19] = g_mat @ q_d @ g_mat.T
-        self._p = _symmetrize(f_mat @ self._p @ f_mat.T + q_proc)
+        cov_new = _symmetrize(f_mat @ self._p @ f_mat.T + q_proc)
+        if not all(np.all(np.isfinite(a)) for a in (p_new, v_new, r_new, cov_new)):
+            raise ValueError("Prediction produced non-finite state or covariance")
+        self._p, self._p_vec, self._v, self._r = cov_new, p_new, v_new, r_new
+        self._timestamp_ns = next_timestamp
 
     def predict_from_preintegration(self, preint: ImuPreintegrationResult) -> None:
         """Propagate nominal state and covariance from a preintegrated IMU factor."""
@@ -337,12 +371,12 @@ class AdaptiveEskf:
         dt = float(preint.dt_ij_s)
         if not math.isfinite(dt) or dt < 0.0:
             raise ValueError("preint.dt_ij_s must be finite and non-negative")
+        cov_preint = np.asarray(preint.covariance_15x15, dtype=np.float64)
+        if not _covariance_valid(cov_preint, 15):
+            raise ValueError("preint covariance must be finite, symmetric and PSD")
         if dt == 0.0:
             return
-
-        cov_preint = np.asarray(preint.covariance_15x15, dtype=np.float64)
-        if cov_preint.shape != (15, 15) or not np.all(np.isfinite(cov_preint)):
-            raise ValueError("preint.covariance_15x15 must be a finite (15, 15) matrix")
+        next_timestamp = _advanced_timestamp(self._timestamp_ns, dt)
 
         g_w = self.cfg.swf.imu.gravity_world_m_s2
         r_old = self._r
@@ -357,10 +391,9 @@ class AdaptiveEskf:
         d_p_corr = preint.delta_p_m + preint.j_p_bg @ dbg + preint.j_p_ba @ dba
         dt2 = dt * dt
 
-        self._r = r_old @ d_r_corr
-        self._v = v_old + g_w * dt + r_old @ d_v_corr
-        self._p_vec = p_old + v_old * dt + 0.5 * g_w * dt2 + r_old @ d_p_corr
-        self._timestamp_ns += round(dt * 1e9)
+        r_new = r_old @ d_r_corr
+        v_new = v_old + g_w * dt + r_old @ d_v_corr
+        p_new = p_old + v_old * dt + 0.5 * g_w * dt2 + r_old @ d_p_corr
 
         dim = self._p.shape[0]
         eye3 = np.eye(3, dtype=np.float64)
@@ -390,7 +423,11 @@ class AdaptiveEskf:
         q_proc[:_STATE_DIM_19, :_STATE_DIM_19] = g_mat @ cov_preint @ g_mat.T
         q_proc[18, 18] += (self.cfg.dt_random_walk_s_sqrt_hz**2) * dt
 
-        self._p = _symmetrize(f_mat @ self._p @ f_mat.T + q_proc)
+        cov_new = _symmetrize(f_mat @ self._p @ f_mat.T + q_proc)
+        if not all(np.all(np.isfinite(a)) for a in (p_new, v_new, r_new, cov_new)):
+            raise ValueError("Prediction produced non-finite state or covariance")
+        self._p, self._p_vec, self._v, self._r = cov_new, p_new, v_new, r_new
+        self._timestamp_ns = next_timestamp
 
     def clone_pose(self) -> None:
         """Augment current (R, p) into stochastic clone slot [19:25] with exact cross-cov."""
@@ -525,6 +562,16 @@ class AdaptiveEskf:
         gyro = np.asarray(gyro_meas_rad_s, dtype=np.float64)
         if gyro.shape != (3,) or not np.all(np.isfinite(gyro)):
             raise ValueError("gyro_meas_rad_s must be a finite (3,) vector")
+        if (
+            not 0 <= packet.timestamp_boottime_ns <= _MAX_TIMESTAMP_NS
+            or (
+                self._last_seen_acoustic_t_ns is not None
+                and packet.timestamp_boottime_ns <= self._last_seen_acoustic_t_ns
+            )
+        ):
+            self._last_acoustic_accepted = False
+            return False
+        self._last_seen_acoustic_t_ns = packet.timestamp_boottime_ns
         if not packet.is_unclipped or not packet.candidates or not math.isfinite(dt_ak_s):
             self._last_acoustic_accepted = False
             return False

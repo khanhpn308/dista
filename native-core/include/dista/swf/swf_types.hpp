@@ -324,6 +324,8 @@ struct SwfEstimate {
   bool reset_triggered = false;
   ResetReason reset_reason = ResetReason::kNone;
   int window_len = 0;
+  // False: not a valid measurement; distance/sigma held from last observable result, if any.
+  bool distance_valid = false;
 
   [[nodiscard]] bool IsValid() const {
     return std::isfinite(dt_clock_s) && std::isfinite(d_perp_m) && std::isfinite(sigma_d_m) &&

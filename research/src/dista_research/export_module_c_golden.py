@@ -842,6 +842,7 @@ def _serialize_swf_estimate(est: Any) -> dict[str, Any]:
         "dt_clock_s": float(est.dt_clock_s),
         "d_perp_m": float(est.d_perp_m),
         "sigma_d_m": float(est.sigma_d_m),
+        "distance_valid": bool(est.distance_valid),
         "chi2_dof": float(est.chi2_dof),
         "num_lm_iters": int(est.num_lm_iters),
         "acoustic_accepted": bool(est.acoustic_accepted),

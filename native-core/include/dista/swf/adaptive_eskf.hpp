@@ -90,6 +90,7 @@ class AdaptiveEskf {
 
   bool has_last_acoustic_ = false;
   std::int64_t last_acoustic_t_ns_ = 0;
+  std::int64_t last_seen_acoustic_t_ns_ = -1;
   double last_acoustic_tau_s_ = 0.0;
   bool last_acoustic_accepted_ = false;
   int last_visual_inliers_ = 0;

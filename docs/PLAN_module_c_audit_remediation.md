@@ -22,5 +22,5 @@
 | AC-AUD-07 | Fresh independent read-only audit after all gates PASS; no unresolved P0/P1/P2 absent explicit risk acceptance | Required separate audit at new SHA; if mathematical/estimator changes, seven SNR -5…25 dB, 100 seeded trials each, CRLB/ZZB/NEES at unchanged thresholds, report actual failures/dropout counts; follow approved order and stage gates |
 
 - **Warning disposition:** Retain 1,401 actual warning-line baseline. GCC OmpPath, three Eigen path-modeling warnings and widening cast diagnostics are likely false positives/bounded based on reviewed paths, not blanket safety guarantees. Do not suppress; avoid unrelated OMP refactor unless root cause or approved follow-up. Fix F-05 test warnings and perform normalized comparison; unresolved material warning findings must be reviewed in fresh audit.
-- **Owner approval:** PENDING — user authorized starting audit and remediation process, but `plan-task` requires explicit approval of the concrete Tier 2 plan before editing source. No P2 risk waiver requested or assumed.
-- **Verdict:** BLOCKED until plan approved. Stage 4 and physical acceptance remain outstanding; no release.
+- **Owner approval:** APPROVED on 2026-12-26 (Asia/Saigon), explicit user response to the concrete remediation plan: “Ok bắt đầu triển khai sửa lỗi”. No P2 risk waiver requested or assumed.
+- **Verdict:** Implementation candidate prepared; fresh verification BLOCKED pending exact-SHA full CI. See [cycle 1 report](module_c_audit_remediation_report.md). Stage 4 and physical acceptance remain outstanding; no release.

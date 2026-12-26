@@ -805,8 +805,9 @@ void RejectedGating(GatingRejectReason reason, GatingResult* out) {
 }
 
 bool ComputeWallDistanceOutput(const vio::PoseState& state_k, const PlaneState& plane,
-                               const SolveMaxMat& cov, int k_idx, int n_win, const SwfConfig& cfg,
-                               double* out_d_perp_m, double* out_sigma_d_m) {
+                               const SolveMaxMat& cov, const LinAlgScratch& sc, int k_idx,
+                               int n_win, const SwfConfig& cfg, const SwfEstimate* previous,
+                               double* out_d_perp_m, double* out_sigma_d_m, bool* out_valid) {
   const int off_k = kKeyframeStateDim * k_idx;
   const int off_g = kKeyframeStateDim * n_win;
   const std::array<int, 9> idx9 = {off_k,     off_k + 1, off_k + 2, off_k + 3, off_k + 4,
@@ -823,7 +824,28 @@ bool ComputeWallDistanceOutput(const vio::PoseState& state_k, const PlaneState& 
       p_sub_9(r, c) = cov(idx9[static_cast<std::size_t>(r)], idx9[static_cast<std::size_t>(c)]);
     }
   }
-  return vio::GaugeInvariantDistanceSigma(j_d_perp, p_sub_9, out_sigma_d_m);
+  if (!vio::GaugeInvariantDistanceSigma(j_d_perp, p_sub_9, out_sigma_d_m)) {
+    return false;
+  }
+  // SafeSymInvInPlace left the information eigensystem in scratch. Test
+  // the distance Jacobian against the same discarded modes, not covariance.
+  const int dim = off_g + kGlobalStateDim;
+  const double threshold = std::max({cfg.fej_svd_eps, kEigenPinvRelFloor,
+                                     std::max(0.0, sc.eig_vals(dim - 1)) * kEigenRelNoiseFloor});
+  double null_projection_sq = 0.0;
+  for (int mode = 0; mode < dim && sc.eig_vals(mode) <= threshold; ++mode) {
+    double projection = 0.0;
+    for (int i = 0; i < 9; ++i) {
+      projection += j_d_perp(i) * sc.eig_vecs(idx9.at(static_cast<std::size_t>(i)), mode);
+    }
+    null_projection_sq += projection * projection;
+  }
+  *out_valid = null_projection_sq <= kEigenRelNoiseFloor * j_d_perp.squaredNorm();
+  if (!*out_valid && previous != nullptr) {
+    *out_d_perp_m = previous->d_perp_m;
+    *out_sigma_d_m = previous->sigma_d_m;
+  }
+  return true;
 }
 
 void StorePriorFromSchur(const SchurFejOutput& schur, const std::int64_t* lin_ids,
@@ -1102,10 +1124,12 @@ struct WorkspaceState {
   bool has_last_cov = false;
 
   SwfEstimate last_estimate{};
+  bool has_last_valid_distance = false;
   bool has_prev_accepted_tau = false;
   double prev_accepted_tau_s = 0.0;
   bool has_prev_accepted_t = false;
   std::int64_t prev_accepted_t_ns = 0;
+  std::int64_t last_seen_acoustic_t_ns = -1;
 
   int vis_fail_count = 0;
   int sonar_fail_count = 0;
@@ -1880,7 +1904,7 @@ bool MarginalizeOld(const SwfConfig& cfg, SwfBackend::Workspace* ws) {
     ws->has_fej_dt = true;
   }
 
-  const bool include_prior = PriorContainsFrame(cur_prior, marg_id);
+  const bool include_prior = cur_prior.valid;
   SystemBuffer& sub_eval = ws->sys_bufs[0];
   if (!AssembleSystem(cfg, ws, ws->sub_frame_ids.data(), num_sub, ws->tmp_states.data(), ws->plane,
                       ws->dt_clock_s, ws->marg_imu.data(), n_marg_imu, ws->marg_vis.data(),
@@ -2122,6 +2146,8 @@ bool SwfBackend::InitializeStatic(const vio::PoseState& init_state, const PlaneS
   ws_->has_fej_dt = false;
   ws_->has_prev_accepted_tau = false;
   ws_->has_prev_accepted_t = false;
+  ws_->last_seen_acoustic_t_ns = -1;
+  ws_->has_last_valid_distance = false;
   ws_->ResetFailureCounters();
 
   if (!BuildInitialAnchorPrior(cfg_, ws_.get(), frame_id, init_state, init_plane, init_dt_clock_s,
@@ -2141,8 +2167,9 @@ bool SwfBackend::InitializeStatic(const vio::PoseState& init_state, const PlaneS
 
   double d_perp_m = 0.0;
   double sigma_d_m = 0.0;
-  if (!ComputeWallDistanceOutput(init_state, init_plane, ws_->last_cov, 0, 1, cfg_, &d_perp_m,
-                                 &sigma_d_m)) {
+  bool distance_valid = false;
+  if (!ComputeWallDistanceOutput(init_state, init_plane, ws_->last_cov, ws_->linalg, 0, 1, cfg_,
+                                 nullptr, &d_perp_m, &sigma_d_m, &distance_valid)) {
     return false;
   }
 
@@ -2154,6 +2181,7 @@ bool SwfBackend::InitializeStatic(const vio::PoseState& init_state, const PlaneS
   est.dt_clock_s = init_dt_clock_s;
   est.d_perp_m = d_perp_m;
   est.sigma_d_m = sigma_d_m;
+  est.distance_valid = distance_valid;
   est.chi2_dof = 0.0;
   est.num_lm_iters = 0;
   est.acoustic_accepted = false;
@@ -2162,6 +2190,7 @@ bool SwfBackend::InitializeStatic(const vio::PoseState& init_state, const PlaneS
   est.reset_triggered = false;
   est.reset_reason = ResetReason::kNone;
   est.window_len = 1;
+  ws_->has_last_valid_distance = ws_->has_last_valid_distance || distance_valid;
   ws_->last_estimate = est;
   if (out != nullptr) {
     *out = est;
@@ -2176,6 +2205,14 @@ bool SwfBackend::PartialReset(ResetReason reason, const AcousticPacket* sonar_pa
   }
 
   ws_->SaveCheckpoint();
+  if (sonar_packet != nullptr) {
+    if (!sonar_packet->IsValid() ||
+        sonar_packet->timestamp_boottime_ns <= ws_->last_seen_acoustic_t_ns) {
+      sonar_packet = nullptr;
+    } else {
+      ws_->last_seen_acoustic_t_ns = sonar_packet->timestamp_boottime_ns;
+    }
+  }
   if (!PartialResetImpl(reason, sonar_packet, new_plane_override)) {
     ws_->RestoreCheckpoint();
     return false;
@@ -2338,8 +2375,10 @@ bool SwfBackend::PartialResetImpl(ResetReason reason, const AcousticPacket* sona
 
   double d_perp_m = 0.0;
   double sigma_d_m = 0.0;
-  if (!ComputeWallDistanceOutput(st_k, new_plane, ws_->last_cov, 0, 1, cfg_, &d_perp_m,
-                                 &sigma_d_m)) {
+  bool distance_valid = false;
+  if (!ComputeWallDistanceOutput(st_k, new_plane, ws_->last_cov, ws_->linalg, 0, 1, cfg_,
+                                 ws_->has_last_valid_distance ? &ws_->last_estimate : nullptr,
+                                 &d_perp_m, &sigma_d_m, &distance_valid)) {
     return false;
   }
 
@@ -2351,6 +2390,7 @@ bool SwfBackend::PartialResetImpl(ResetReason reason, const AcousticPacket* sona
   est.dt_clock_s = dt_k;
   est.d_perp_m = d_perp_m;
   est.sigma_d_m = sigma_d_m;
+  est.distance_valid = distance_valid;
   est.chi2_dof = 0.0;
   est.num_lm_iters = 0;
   est.acoustic_accepted = false;
@@ -2359,6 +2399,7 @@ bool SwfBackend::PartialResetImpl(ResetReason reason, const AcousticPacket* sona
   est.reset_triggered = true;
   est.reset_reason = reason;
   est.window_len = 1;
+  ws_->has_last_valid_distance = ws_->has_last_valid_distance || distance_valid;
   ws_->last_estimate = est;
   return true;
 }
@@ -2429,7 +2470,10 @@ bool SwfBackend::ProcessKeyframeImpl(const KeyframeInput& kf, SwfEstimate* out) 
   // 3. Motion-Guided Ellipsoidal Gating for acoustic packet.
   bool has_gating = false;
   GatingResult gating{};
-  if (kf.has_acoustic_packet) {
+  const bool fresh_packet = kf.has_acoustic_packet &&
+                            kf.acoustic_packet.timestamp_boottime_ns > ws_->last_seen_acoustic_t_ns;
+  if (fresh_packet) {
+    ws_->last_seen_acoustic_t_ns = kf.acoustic_packet.timestamp_boottime_ns;
     const double dt_ak_s =
         static_cast<double>(kf.acoustic_packet.timestamp_boottime_ns - kf.timestamp_boottime_ns) *
         kNsToSec;
@@ -2487,7 +2531,7 @@ bool SwfBackend::ProcessKeyframeImpl(const KeyframeInput& kf, SwfEstimate* out) 
   MarginStrategy margin_strategy = MarginStrategy::kMarginOld;
 
   if (reset_triggered) {
-    const AcousticPacket* pkt_ptr = kf.has_acoustic_packet ? &kf.acoustic_packet : nullptr;
+    const AcousticPacket* pkt_ptr = fresh_packet ? &kf.acoustic_packet : nullptr;
     if (!PartialResetImpl(reset_reason, pkt_ptr, nullptr)) {
       return false;
     }
@@ -2530,8 +2574,11 @@ bool SwfBackend::ProcessKeyframeImpl(const KeyframeInput& kf, SwfEstimate* out) 
   const WindowFrame& out_frame = ws_->window[static_cast<std::size_t>(out_idx)];
   double d_perp_m = 0.0;
   double sigma_d_m = 0.0;
-  if (!ComputeWallDistanceOutput(out_frame.state, ws_->plane, ws_->last_cov, out_idx,
-                                 ws_->num_window, cfg_, &d_perp_m, &sigma_d_m)) {
+  bool distance_valid = false;
+  if (!ComputeWallDistanceOutput(out_frame.state, ws_->plane, ws_->last_cov, ws_->linalg, out_idx,
+                                 ws_->num_window, cfg_,
+                                 ws_->has_last_valid_distance ? &ws_->last_estimate : nullptr,
+                                 &d_perp_m, &sigma_d_m, &distance_valid)) {
     return false;
   }
 
@@ -2543,6 +2590,7 @@ bool SwfBackend::ProcessKeyframeImpl(const KeyframeInput& kf, SwfEstimate* out) 
   est.dt_clock_s = ws_->dt_clock_s;
   est.d_perp_m = d_perp_m;
   est.sigma_d_m = sigma_d_m;
+  est.distance_valid = distance_valid;
   est.chi2_dof = solved_chi2_dof;
   est.num_lm_iters = num_lm_iters;
   est.acoustic_accepted = has_gating && gating.accepted;
@@ -2554,6 +2602,7 @@ bool SwfBackend::ProcessKeyframeImpl(const KeyframeInput& kf, SwfEstimate* out) 
   if (!est.IsValid()) {
     return false;
   }
+  ws_->has_last_valid_distance = ws_->has_last_valid_distance || distance_valid;
   ws_->last_estimate = est;
   if (out != nullptr) {
     *out = est;

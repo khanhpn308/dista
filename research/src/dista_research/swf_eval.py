@@ -107,6 +107,8 @@ class SnrEvalPoint:
     swf_marginalizations: int
     swf_trials_with_marginalization: int
     swf_resets: int
+    swf_processed_frames: int
+    swf_unobservable_frames: int
 
 
 @dataclass(frozen=True)
@@ -342,13 +344,14 @@ def _run_swf_trial(
     swf: SwfBackend,
     start_idx: int,
     initial: SwfEstimate,
-) -> tuple[tuple[float, float, float, float], list[float], int, int]:
-    """Run the initialized SWF; count actual marginalization and reset operations."""
+) -> tuple[tuple[float, float, float, float] | None, list[float], int, int, int, int]:
+    """Run SWF and count actual marginalizations, resets and unobservable updates."""
     kfs = _frame_to_keyframes(seq, temp_assumed_c)
     sigma_innov_list: list[float] = []
     est = initial
     marginalizations = 0
     resets = 0
+    processed_frames = unobservable_frames = 0
 
     for kf in kfs[start_idx + 1 :]:
         previous_len = swf.window_len
@@ -377,11 +380,22 @@ def _run_swf_trial(
             if math.isfinite(gating.innovation_s2) and gating.innovation_s2 > 0.0:
                 sigma_innov_list.append(math.sqrt(gating.innovation_s2))
         est = swf.process_keyframe(kf)
+        processed_frames += 1
+        unobservable_frames += int(not est.distance_valid)
         if est.reset_triggered:
             resets += 1
         elif previous_len + 1 > est.window_len:
             marginalizations += 1
 
+    if not est.distance_valid:
+        return (
+            None,
+            sigma_innov_list,
+            marginalizations,
+            resets,
+            processed_frames,
+            unobservable_frames,
+        )
     gt_last = seq.frames[-1].gt
     ang_deg = _normal_angle_error_deg(est.plane.normal_w, gt_last.plane.normal_w)
     return (
@@ -389,6 +403,8 @@ def _run_swf_trial(
         sigma_innov_list,
         marginalizations,
         resets,
+        processed_frames,
+        unobservable_frames,
     )
 
 
@@ -405,6 +421,8 @@ class _TrialResult:
     innov_stds: list[float]
     marginalizations: int
     resets: int
+    processed_frames: int
+    unobservable_frames: int
     failures: tuple[str, ...]
 
 
@@ -425,23 +443,40 @@ def _eval_single_trial(
     try:
         start_idx, initial = _bootstrap(swf, seq, temp_assumed_c, mode)
     except (ValueError, RuntimeError, ArithmeticError, np.linalg.LinAlgError) as exc:
-        return _TrialResult(None, None, [], 0, 0, (f"bootstrap:{type(exc).__name__}:{exc}",))
+        return _TrialResult(None, None, [], 0, 0, 0, 0, (f"bootstrap:{type(exc).__name__}:{exc}",))
     failures: list[str] = []
     swf_r = eskf_r = None
     innov_stds: list[float] = []
-    marginalizations = resets = 0
+    marginalizations = resets = processed_frames = unobservable_frames = 0
     try:
-        values, innov_stds, marginalizations, resets = _run_swf_trial(
-            seq, swf_cfg, temp_assumed_c, swf, start_idx, initial
-        )
-        swf_r = _checked_metrics(values)
+        (
+            values,
+            innov_stds,
+            marginalizations,
+            resets,
+            processed_frames,
+            unobservable_frames,
+        ) = _run_swf_trial(seq, swf_cfg, temp_assumed_c, swf, start_idx, initial)
+        if values is None:
+            failures.append("swf:final distance unobservable")
+        else:
+            swf_r = _checked_metrics(values)
     except (ValueError, RuntimeError, ArithmeticError, np.linalg.LinAlgError) as exc:
         failures.append(f"swf:{type(exc).__name__}:{exc}")
     try:
         eskf_r = _checked_metrics(_run_eskf_trial(seq, swf_cfg, temp_assumed_c, start_idx, initial))
     except (ValueError, RuntimeError, ArithmeticError, np.linalg.LinAlgError) as exc:
         failures.append(f"eskf:{type(exc).__name__}:{exc}")
-    return _TrialResult(swf_r, eskf_r, innov_stds, marginalizations, resets, tuple(failures))
+    return _TrialResult(
+        swf_r,
+        eskf_r,
+        innov_stds,
+        marginalizations,
+        resets,
+        processed_frames,
+        unobservable_frames,
+        tuple(failures),
+    )
 
 
 def _summarize_trials(rows: list[tuple[float, float, float, float]]) -> EstimatorMetrics | None:
@@ -557,6 +592,7 @@ def run_monte_carlo_snr_eval(
             failures: dict[str, int] = {}
             all_sigma_innov: list[float] = []
             marginalizations = trials_with_marginalization = resets = 0
+            processed_frames = unobservable_frames = 0
             trial_seeds = master_rng.integers(0, 2**31 - 1, size=n_trials)
             tasks = [
                 (int(s), room_cfg, sim_cfg, swf_cfg, temp_assumed_c, bootstrap_mode)
@@ -579,6 +615,8 @@ def run_monte_carlo_snr_eval(
                 marginalizations += result.marginalizations
                 trials_with_marginalization += int(result.marginalizations > 0)
                 resets += result.resets
+                processed_frames += result.processed_frames
+                unobservable_frames += result.unobservable_frames
 
             sigma_tau_pred = float(np.median(all_sigma_innov)) if all_sigma_innov else sigma_tau_s
             t_gate_gated_s = min(
@@ -606,6 +644,8 @@ def run_monte_carlo_snr_eval(
                 swf_marginalizations=marginalizations,
                 swf_trials_with_marginalization=trials_with_marginalization,
                 swf_resets=resets,
+                swf_processed_frames=processed_frames,
+                swf_unobservable_frames=unobservable_frames,
             )
             points.append(pt)
             print(

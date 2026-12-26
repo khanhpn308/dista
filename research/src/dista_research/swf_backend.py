@@ -20,7 +20,7 @@ from __future__ import annotations
 import math
 from collections.abc import Sequence
 from copy import deepcopy
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 import numpy as np
 from scipy.linalg import cho_factor, cho_solve
@@ -221,18 +221,22 @@ def _safe_sym_solve(mat: Float64Array, rhs: Float64Array, svd_eps: float) -> Flo
     return res2
 
 
-def _safe_sym_inv(mat: Float64Array, min_eval: float) -> Float64Array:
-    """Symmetric eigendecomposition pseudoinverse zeroing eigenvalues <= eff_min."""
+def _sym_inv_and_nullspace(mat: Float64Array, min_eval: float) -> tuple[Float64Array, Float64Array]:
+    """Return pseudoinverse and the exact discarded information eigenspace."""
     sym = 0.5 * (mat + mat.T)
     evals, evecs = np.linalg.eigh(sym)
     eff_min = max(min_eval, max(0.0, float(evals[-1])) * _EIGEN_REL_NOISE_FLOOR)
     keep = evals > eff_min
     if not np.any(keep):
-        return np.zeros_like(sym, dtype=np.float64)
+        return np.zeros_like(sym, dtype=np.float64), evecs
     u_keep = evecs[:, keep]
     inv_e = 1.0 / evals[keep]
     inv_mat: Float64Array = (u_keep * inv_e[None, :]) @ u_keep.T
-    return 0.5 * (inv_mat + inv_mat.T)
+    return 0.5 * (inv_mat + inv_mat.T), evecs[:, ~keep]
+
+
+def _safe_sym_inv(mat: Float64Array, min_eval: float) -> Float64Array:
+    return _sym_inv_and_nullspace(mat, min_eval)[0]
 
 
 def _safe_info_from_cov(cov: Float64Array, min_eval: float = _EIGEN_PINV_REL_FLOOR) -> Float64Array:
@@ -621,9 +625,12 @@ class SwfBackend:
         self._fej_plane: PlaneState | None = None
         self._fej_dt_clock_s: float | None = None
         self._last_cov: Float64Array | None = None
+        self._last_nullspace: Float64Array | None = None
         self._last_estimate: SwfEstimate | None = None
+        self._last_valid_distance: tuple[float, float] | None = None
         self._prev_accepted_tau_s: float | None = None
         self._prev_accepted_t_ns: int | None = None
+        self._last_seen_acoustic_t_ns: int | None = None
         self._vis_fail_count: int = 0
         self._sonar_fail_count: int = 0
         self._chi2_fail_count: int = 0
@@ -732,6 +739,22 @@ class SwfBackend:
             includes_global=True,
         )
 
+    def _update_information_covariance(self, information: Float64Array) -> None:
+        self._last_cov, self._last_nullspace = _sym_inv_and_nullspace(
+            information, max(self.cfg.fej_svd_eps, _EIGEN_PINV_REL_FLOOR)
+        )
+
+    def _fresh_acoustic_packet(self, packet: AcousticPacket | None) -> AcousticPacket | None:
+        if packet is None or packet.timestamp_boottime_ns < 0:
+            return None
+        if (
+            self._last_seen_acoustic_t_ns is not None
+            and packet.timestamp_boottime_ns <= self._last_seen_acoustic_t_ns
+        ):
+            return None
+        self._last_seen_acoustic_t_ns = packet.timestamp_boottime_ns
+        return packet
+
     def _compute_wall_distance_output(
         self,
         state_k: PoseState,
@@ -739,7 +762,7 @@ class SwfBackend:
         cov: Float64Array,
         k_idx: int,
         n_win: int,
-    ) -> tuple[float, float]:
+    ) -> tuple[float, float, bool]:
         off_k = _STATE_KEYFRAME_DIM * k_idx
         off_g = _STATE_KEYFRAME_DIM * n_win
         idx9 = [
@@ -763,7 +786,17 @@ class SwfBackend:
         )
         p_sub_9 = cov[np.ix_(idx9, idx9)]
         sigma_d_m = gauge_invariant_distance_sigma(j_d_perp, p_sub_9)
-        return d_perp_m, sigma_d_m
+        assert self._last_nullspace is not None
+        # A pseudoinverse ignores null modes. A distance with any material
+        # projection onto those modes is not observable. Use the existing
+        # relative eigen noise floor on squared projection (dimensionless).
+        projected = j_d_perp @ self._last_nullspace[idx9, :]
+        valid = bool(np.sum(projected**2) <= _EIGEN_REL_NOISE_FLOOR * np.sum(j_d_perp**2))
+        if valid:
+            self._last_valid_distance = (d_perp_m, sigma_d_m)
+        elif self._last_valid_distance is not None:
+            return *self._last_valid_distance, False
+        return d_perp_m, sigma_d_m, valid
 
     def _reset_failure_counters(self) -> None:
         self._vis_fail_count = 0
@@ -816,6 +849,9 @@ class SwfBackend:
         self._fej_dt_clock_s = None
         self._prev_accepted_tau_s = None
         self._prev_accepted_t_ns = None
+        self._last_seen_acoustic_t_ns = None
+        self._last_estimate = None
+        self._last_valid_distance = None
         self._reset_failure_counters()
 
         self._prior = self._build_initial_anchor_prior(
@@ -826,12 +862,11 @@ class SwfBackend:
             normal_prior_sigma_rad=normal_prior_sigma_rad,
             d_prior_sigma_m=d_prior_sigma_m,
         )
-        self._last_cov = _safe_sym_inv(
-            self._prior.lambda_p, max(self.cfg.fej_svd_eps, _EIGEN_PINV_REL_FLOOR)
-        )
+        self._update_information_covariance(self._prior.lambda_p)
+        assert self._last_cov is not None
         self._initialized = True
 
-        d_perp_m, sigma_d_m = self._compute_wall_distance_output(
+        d_perp_m, sigma_d_m, distance_valid = self._compute_wall_distance_output(
             st, pl, self._last_cov, k_idx=0, n_win=1
         )
         est = SwfEstimate(
@@ -842,6 +877,7 @@ class SwfBackend:
             dt_clock_s=self._dt_clock_s,
             d_perp_m=d_perp_m,
             sigma_d_m=sigma_d_m,
+            distance_valid=distance_valid,
             chi2_dof=0.0,
             num_lm_iters=0,
             acoustic_accepted=False,
@@ -1432,7 +1468,7 @@ class SwfBackend:
             marg_vis,
             marg_acou,
             self._prior,
-            include_prior=(self._prior is not None and marg_id in self._prior.lin_frame_ids),
+            include_prior=self._prior is not None,
             fej_states=self._fej_states,
             fej_plane=self._fej_plane,
             fej_dt_clock_s=self._fej_dt_clock_s,
@@ -1625,7 +1661,11 @@ class SwfBackend:
         """Apply a reset transactionally, preserving the last committed graph on failure."""
         snapshot = deepcopy(self.__dict__, {id(self.cfg): self.cfg})
         try:
-            self._partial_reset(reason, sonar_packet, new_plane_override=new_plane_override)
+            self._partial_reset(
+                reason,
+                self._fresh_acoustic_packet(sonar_packet),
+                new_plane_override=new_plane_override,
+            )
         except Exception:
             self.__dict__.update(snapshot)
             raise
@@ -1750,8 +1790,9 @@ class SwfBackend:
             lin_dt_clock_s=dt_k,
             includes_global=True,
         )
-        self._last_cov = _safe_sym_inv(lam_trunc, max(self.cfg.fej_svd_eps, _EIGEN_PINV_REL_FLOOR))
-        d_perp_m, sigma_d_m = self._compute_wall_distance_output(
+        self._update_information_covariance(lam_trunc)
+        assert self._last_cov is not None
+        d_perp_m, sigma_d_m, distance_valid = self._compute_wall_distance_output(
             st_k, new_plane, self._last_cov, k_idx=0, n_win=1
         )
         self._last_estimate = SwfEstimate(
@@ -1762,6 +1803,7 @@ class SwfBackend:
             dt_clock_s=dt_k,
             d_perp_m=d_perp_m,
             sigma_d_m=sigma_d_m,
+            distance_valid=distance_valid,
             chi2_dof=0.0,
             num_lm_iters=0,
             acoustic_accepted=False,
@@ -1850,6 +1892,11 @@ class SwfBackend:
 
         # 3. Motion-Guided Ellipsoidal Gating for acoustic packet.
         gating: GatingResult | None = None
+        if (
+            kf.acoustic_packet is not None
+            and self._fresh_acoustic_packet(kf.acoustic_packet) is None
+        ):
+            kf = replace(kf, acoustic_packet=None)
         if kf.acoustic_packet is not None:
             dt_ak_s = (kf.acoustic_packet.timestamp_boottime_ns - kf.timestamp_boottime_ns) * 1.0e-9
             prev_dt_s = (
@@ -1886,8 +1933,7 @@ class SwfBackend:
 
         # 4. IRLS + LM optimization with floored damping.
         solved, num_lm_iters = self._solve_lm()
-        cov = _safe_sym_inv(solved.hessian, max(self.cfg.fej_svd_eps, _EIGEN_PINV_REL_FLOOR))
-        self._last_cov = cov
+        self._update_information_covariance(solved.hessian)
 
         # 5. Monitor 3-criterion Plane-Switch detection (Spec §4.2).
         reset_reason = self._check_plane_switch(kf, gating, solved.chi2_dof)
@@ -1913,14 +1959,12 @@ class SwfBackend:
                 self._acoustic_links,
                 self._prior,
             )
-            self._last_cov = _safe_sym_inv(
-                post_eval.hessian, max(self.cfg.fej_svd_eps, _EIGEN_PINV_REL_FLOOR)
-            )
+            self._update_information_covariance(post_eval.hessian)
 
         assert self._plane is not None
         assert self._last_cov is not None
         out_frame = self._window[-1]
-        d_perp_m, sigma_d_m = self._compute_wall_distance_output(
+        d_perp_m, sigma_d_m, distance_valid = self._compute_wall_distance_output(
             out_frame.state,
             self._plane,
             self._last_cov,
@@ -1935,6 +1979,7 @@ class SwfBackend:
             dt_clock_s=self._dt_clock_s,
             d_perp_m=d_perp_m,
             sigma_d_m=sigma_d_m,
+            distance_valid=distance_valid,
             chi2_dof=solved.chi2_dof,
             num_lm_iters=num_lm_iters,
             acoustic_accepted=bool(gating is not None and gating.accepted),

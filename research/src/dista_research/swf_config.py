@@ -313,6 +313,8 @@ class SwfEstimate:
     reset_triggered: bool
     reset_reason: ResetReason
     window_len: int
+    # False: not a valid measurement; distance/sigma held from last observable result, if any.
+    distance_valid: bool
 
     def __post_init__(self) -> None:
         floats = (self.dt_clock_s, self.d_perp_m, self.sigma_d_m, self.chi2_dof)
