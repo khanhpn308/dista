@@ -30,3 +30,10 @@ Independent read-only audit completed after all gates PASS. F-01 duplicate/backw
 Owner explicitly approved the [Tier 2 plan](PLAN_module_c_audit_remediation.md). F-01 through F-05 addressed in candidate in this commit; not yet independently accepted. [Remediation report](module_c_audit_remediation_report.md) · [Local diagnostic evidence](evidence/module_c_audit_remediation_cycle1_20261226.md).
 
 **Fresh CI: BLOCKED pending actual terminal evidence.** The historical table above does not apply to the new source candidate. Local harness doctor BLOCKED missing pinned ruff; provisional native tests passed assertions but process exit 1 due LSan/ptrace. Keep sanitizer on. Later exact-SHA result update must verify clean provenance, all gates, nonzero counts, skip and warning comparison. Then fresh independent audit, 700-trial MC at unchanged criteria, Stage 4 and physical acceptance. No gate weakening, sanitizer disablement, pin change, main merge, or premature release.
+
+
+## Exact remediation CI candidate / run
+
+- Candidate: `5ed5eb28a4faf6c00197e598bdf56b906af28b94` (source and remediation report commit).
+- [GitHub Actions Run #3 (51908427237)](https://github.com/khanhpn308/dista/actions/runs/51908427237) — observed `in_progress`, no conclusion at checkpoint update.
+- Pending terminal verification; do not infer PASS. This follow-up is docs-only, with no new source candidate or duplicate job.

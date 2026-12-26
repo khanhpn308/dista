@@ -24,3 +24,10 @@ See [selected actual outputs](evidence/module_c_audit_remediation_cycle1_2026122
 1. Verify actual exact-SHA full CI result.json, clean SHA, all enabled gates, nonzero counts, no unauthorized skipped tests, actual logs/artifacts/warnings.
 2. Only after all PASS, fresh independent audit; resolve any remaining material findings under approved bounded plan.
 3. Full seven SNR × 100 seeded trials at unchanged thresholds and report actual failures/dropout; then Stage 4 and physical device acceptance. No main merge or GitHub Release APK before complete process.
+
+
+## Exact remediation CI candidate / run
+
+- Candidate: `5ed5eb28a4faf6c00197e598bdf56b906af28b94` (source and remediation report commit).
+- [GitHub Actions Run #3 (51908427237)](https://github.com/khanhpn308/dista/actions/runs/51908427237) — observed `in_progress`, no conclusion at checkpoint update.
+- Pending terminal verification; do not infer PASS. This follow-up is docs-only, with no new source candidate or duplicate job.

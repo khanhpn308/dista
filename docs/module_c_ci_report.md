@@ -51,3 +51,10 @@ Next at time of Run #2 terminal verification: independent read-only audit of exa
 ## Remediation cycle 1 — pending fresh CI
 
 The owner approved the concrete Tier 2 remediation plan. A new product candidate is prepared to address F-01–F-05 on the same feature branch; the previous CI PASS and audit FAIL above remain historical, not a new CI result. [Cycle 1 report](module_c_audit_remediation_report.md) · [Local diagnostics](evidence/module_c_audit_remediation_cycle1_20261226.md). Full unchanged CI must run on the new clean exact SHA; verdict **BLOCKED** until terminal result, logs, artifacts and warning comparison are verified. No independent audit, heavy MC, Stage 4 or release authorization inferred from this implementation.
+
+
+## Exact remediation CI candidate / run
+
+- Candidate: `5ed5eb28a4faf6c00197e598bdf56b906af28b94` (source and remediation report commit).
+- [GitHub Actions Run #3 (51908427237)](https://github.com/khanhpn308/dista/actions/runs/51908427237) — observed `in_progress`, no conclusion at checkpoint update.
+- Pending terminal verification; do not infer PASS. This follow-up is docs-only, with no new source candidate or duplicate job.
