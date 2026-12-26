@@ -34,3 +34,8 @@ Run #3 terminal FAIL verified: 12/13 gates, 158/158 tests, Ruff formatting only 
 ## Cycle 2 terminal decision / proposed extension (NOT APPROVED)
 
 Run #4 exact SHA `35ecfa4e74fc1177c3064701b6b1fb2212e936f7` passed 13/13 CI gates and 158/158 executed tests. AC-AUD-06 remains FAIL due one actual new `misc-const-correctness` diagnostic in `native-core/tests/core_tests.cpp:2637`. See [terminal report](module_c_audit_remediation_report.md) and raw warning comparison. Formal independent audit stays BLOCKED. Original two-cycle limit exhausted; no source modification authorized by this docs update. Proposed bounded extension for owner approval: only const-qualify the local read-only allocation-event reference; re-run unchanged full CI and verify zero new warnings, all exact-SHA gates/tests. Do not waive this criterion. If verified, proceed in original order. No math/ABI/pin/gate changes or release.
+
+
+## Owner-approved bounded extension — 2026-12-26
+
+Owner explicitly approved the proposed one-line extension by replying “Đồng ý”. Permission is restricted to const-qualifying the local read-only reference in `native-core/tests/core_tests.cpp` (existing `AllocationEvents()` callback remains mutable), and running one new full unchanged CI. All AC-AUD-01–07 and warning check criteria are unchanged. No other source modifications, gate exclusions, pin changes, sanitizer changes, model or threshold changes. If this attempt is unsuccessful, stop and report the actual evidence; no further automatic remediation. If verify-gates PASS, immediately perform a fresh independent read-only audit of the exact clean candidate, then MC as applicable. Stage 4, device and release remain gated.

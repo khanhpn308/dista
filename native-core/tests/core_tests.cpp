@@ -2634,7 +2634,7 @@ TEST(ModuleCTest, ModuleC_ZeroHeapAllocationHotLoop) {
     ASSERT_TRUE(est.acoustic_accepted);
   }
 
-  auto& allocation_events = AllocationEvents();
+  const auto& allocation_events = AllocationEvents();
   ASSERT_GT(__sanitizer_install_malloc_and_free_hooks(CountAllocation, IgnoreFree), 0);
   const auto before_control = allocation_events.load(std::memory_order_relaxed);
   {
