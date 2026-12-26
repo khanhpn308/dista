@@ -1,0 +1,145 @@
+{
+  "candidate": "35ecfa4e74fc1177c3064701b6b1fb2212e936f7",
+  "run_id": 51913977820,
+  "job_id": 160505488565,
+  "profile_sha256": "7d92053d55e99c8a62e9fabd88f396aaf7eca18c0e0ed9a744322df8cdcbf8a0",
+  "normalization": "remove workspace prefix and line:column pairs, preserve message and check ID; multiset comparison, not semantic equivalence proof",
+  "warning_totals": [
+    1401,
+    1407,
+    1388
+  ],
+  "unique_normalized": [
+    276,
+    280,
+    266
+  ],
+  "run4_vs_run2_new": {
+    "native-core/src/swf/swf_backend.cpp:LOC: warning: Excessive padding in 'struct dista::swf::WorkspaceState' (58 padding bytes, where 10 is optimal). Optimal fields order: fej_plane, plane, last_estimate, priors, visual_links, num_imu_links, num_visual_links, num_acoustic_links, fej_dt_clock_s, dt_clock_s, prev_accepted_tau_s, prev_accepted_t_ns, last_seen_acoustic_t_ns, last_sonar_jump_m, last_cov, fej_states, window, acoustic_links, imu_links, num_window, num_fej_states, active_prior, last_cov_dim, vis_fail_count, sonar_fail_count, chi2_fail_count, last_sonar_jump_sign, has_fej_plane, has_fej_dt, has_last_cov, has_last_valid_distance, has_prev_accepted_tau, has_prev_accepted_t, consider reordering the fields or adding explicit padding members [clang-analyzer-optin.performance.Padding]": 1,
+    "native-core/tests/core_tests.cpp:LOC: warning: declaration uses identifier '__sanitizer_install_malloc_and_free_hooks', which is a reserved identifier [bugprone-reserved-identifier]": 1,
+    "native-core/tests/core_tests.cpp:LOC: warning: variable 'allocation_events' of type 'std::atomic<std::size_t> &' (aka 'std::atomic<unsigned long> &') can be declared 'const' [misc-const-correctness]": 1
+  },
+  "run4_vs_run2_removed": {
+    "native-core/src/swf/adaptive_eskf.cpp:LOC: warning: included header Eigenvalues is not used directly [misc-include-cleaner]": 1,
+    "native-core/src/swf/adaptive_eskf.cpp:LOC: warning: no header providing \"Eigen::Matrix\" is directly included [misc-include-cleaner]": 2,
+    "native-core/src/swf/adaptive_eskf.cpp:LOC: warning: no header providing \"Eigen::Matrix2d\" is directly included [misc-include-cleaner]": 1,
+    "native-core/src/swf/adaptive_eskf.cpp:LOC: warning: no header providing \"Eigen::Vector2d\" is directly included [misc-include-cleaner]": 1,
+    "native-core/src/swf/swf_backend.cpp:LOC: warning: Excessive padding in 'struct dista::swf::WorkspaceState' (67 padding bytes, where 3 is optimal). Optimal fields order: fej_plane, plane, last_estimate, priors, visual_links, num_imu_links, num_visual_links, num_acoustic_links, fej_dt_clock_s, dt_clock_s, prev_accepted_tau_s, prev_accepted_t_ns, last_sonar_jump_m, last_cov, fej_states, window, acoustic_links, imu_links, num_window, num_fej_states, active_prior, last_cov_dim, vis_fail_count, sonar_fail_count, chi2_fail_count, last_sonar_jump_sign, has_fej_plane, has_fej_dt, has_last_cov, has_prev_accepted_tau, has_prev_accepted_t, consider reordering the fields or adding explicit padding members [clang-analyzer-optin.performance.Padding]": 1,
+    "native-core/tests/core_tests.cpp:LOC: warning: declaration uses identifier '__sanitizer_get_current_allocated_bytes', which is a reserved identifier [bugprone-reserved-identifier]": 1,
+    "native-core/tests/core_tests.cpp:LOC: warning: do not declare C-style arrays, use 'std::array' instead [cppcoreguidelines-avoid-c-arrays,modernize-avoid-c-arrays]": 1,
+    "native-core/tests/core_tests.cpp:LOC: warning: do not implicitly decay an array into a pointer; consider using gsl::array_view or an explicit cast instead [cppcoreguidelines-pro-bounds-array-to-pointer-decay]": 3,
+    "native-core/tests/core_tests.cpp:LOC: warning: initializing non-owner 'FILE *' (aka 'struct _IO_FILE *') with a newly created 'gsl::owner<>' [cppcoreguidelines-owning-memory]": 1,
+    "native-core/tests/core_tests.cpp:LOC: warning: Opened stream never closed. Potential resource leak [clang-analyzer-unix.Stream]": 1,
+    "native-core/tests/core_tests.cpp:LOC: warning: File position of the stream might be 'indeterminate' after a failed operation. Can cause undefined behavior [clang-analyzer-unix.Stream]": 1,
+    "native-core/tests/core_tests.cpp:LOC: warning: Read function called when stream is in EOF state. Function has no effect [clang-analyzer-unix.Stream]": 1,
+    "native-core/tests/core_tests.cpp:LOC: warning: calling legacy resource function without passing a 'gsl::owner<>' [cppcoreguidelines-owning-memory]": 1
+  },
+  "run4_vs_run3_new": {
+    "native-core/tests/core_tests.cpp:LOC: warning: variable 'allocation_events' of type 'std::atomic<std::size_t> &' (aka 'std::atomic<unsigned long> &') can be declared 'const' [misc-const-correctness]": 1
+  },
+  "run4_vs_run3_removed": {
+    "native-core/src/swf/adaptive_eskf.cpp:LOC: warning: no header providing \"Eigen::Matrix\" is directly included [misc-include-cleaner]": 2,
+    "native-core/src/swf/adaptive_eskf.cpp:LOC: warning: variable 'solver' of type 'Eigen::SelfAdjointEigenSolver<Eigen::Matrix<double, 19, 19>>' can be declared 'const' [misc-const-correctness]": 1,
+    "native-core/src/swf/adaptive_eskf.cpp:LOC: warning: no header providing \"Eigen::EigenvaluesOnly\" is directly included [misc-include-cleaner]": 1,
+    "native-core/src/swf/adaptive_eskf.cpp:LOC: warning: no header providing \"Eigen::Success\" is directly included [misc-include-cleaner]": 1,
+    "native-core/src/swf/adaptive_eskf.cpp:LOC: warning: no header providing \"Eigen::Matrix2d\" is directly included [misc-include-cleaner]": 1,
+    "native-core/src/swf/adaptive_eskf.cpp:LOC: warning: no header providing \"Eigen::Vector2d\" is directly included [misc-include-cleaner]": 1,
+    "native-core/tests/core_tests.cpp:LOC: warning: variable 'allocation_events' is non-const and globally accessible, consider making it const [cppcoreguidelines-avoid-non-const-global-variables]": 1,
+    "native-core/tests/core_tests.cpp:LOC: warning: class 'TempPath' defines a non-default destructor but does not define a copy constructor, a copy assignment operator, a move constructor or a move assignment operator [cppcoreguidelines-special-member-functions]": 1,
+    "native-core/tests/core_tests.cpp:LOC: warning: calling legacy resource function without passing a 'gsl::owner<>' [cppcoreguidelines-owning-memory]": 2,
+    "native-core/tests/core_tests.cpp:LOC: warning: File position of the stream might be 'indeterminate' after a failed operation. Can cause undefined behavior [clang-analyzer-unix.Stream]": 1,
+    "native-core/tests/core_tests.cpp:LOC: warning: Read function called when stream is in EOF state. Function has no effect [clang-analyzer-unix.Stream]": 1,
+    "native-core/tests/core_tests.cpp:LOC: warning: variable 'state' of type 'dista::vio::PoseState' can be declared 'const' [misc-const-correctness]": 3,
+    "native-core/tests/core_tests.cpp:LOC: warning: variable 'cfg' of type 'dista::swf::EskfConfig' can be declared 'const' [misc-const-correctness]": 1,
+    "native-core/tests/core_tests.cpp:LOC: warning: initializing non-owner 'unsigned char *' with a newly created 'gsl::owner<>' [cppcoreguidelines-owning-memory]": 1,
+    "native-core/tests/core_tests.cpp:LOC: warning: do not manage memory manually; consider a container or a smart pointer [cppcoreguidelines-no-malloc]": 1,
+    "native-core/tests/core_tests.cpp:LOC: warning: do not manage memory manually; use RAII [cppcoreguidelines-no-malloc]": 1
+  },
+  "raw_test_summary": {
+    "python/unit_test": {
+      "tests": 101,
+      "failures": 0,
+      "errors": 0,
+      "skipped": 0,
+      "executed": 101,
+      "files": [
+        "harness/out/latest-pytest.xml"
+      ]
+    },
+    "native_host/host_test_asan": {
+      "tests": 38,
+      "failures": 0,
+      "errors": 0,
+      "skipped": 0,
+      "executed": 38,
+      "files": [
+        "harness/out/latest-gtest.json"
+      ]
+    },
+    "native_host/math_equivalence": {
+      "tests": 12,
+      "failures": 0,
+      "errors": 0,
+      "skipped": 0,
+      "executed": 12,
+      "files": [
+        "harness/out/latest-golden.json"
+      ]
+    },
+    "android/jvm_test": {
+      "tests": 7,
+      "failures": 0,
+      "errors": 0,
+      "skipped": 0,
+      "executed": 7,
+      "files": [
+        "android/app/build/test-results/testDebugUnitTest/TEST-com.dista.logger.SessionModelsTest.xml"
+      ]
+    }
+  },
+  "apk_sha256": "31d2369722fb9226838ae6bfeca34c89fb6a33c14352a921d90d52e88101683a",
+  "evidence_zip_sha256": "aa18f1b08939882b78bbf600230737a8e2b47946f03b78fd797a5564dde1dc2c",
+  "apk_zip_sha256": "66377de85c87f166d42ae9a38097a2ab861ba7c6313d3c3a189976f6d51a2f71",
+  "selftest_tail": [
+    "test_valid_profile (test_runner.RunnerValidationTests.test_valid_profile) ... ok",
+    "",
+    "----------------------------------------------------------------------",
+    "Ran 27 tests in 1.710s",
+    "",
+    "OK",
+    "BLOCKED: harness/out/20261226T071414Z-de60f478/result.json"
+  ],
+  "doctor_log": "PYTHON OK: 3.12.16\nFOUND ruff: ruff 0.17.8\nFOUND mypy: mypy 2.5.0 (compiled: yes)\nFOUND pytest: pytest 9.2.0\nFOUND C++ compiler: g++ (Ubuntu 13.3.0-6ubuntu2~24.04.1) 13.3.0\nFOUND cmake: cmake version 4.5.1\nFOUND ninja: 1.13.2.git.kitware.jobserver-pipe-1\nFOUND clang-format: 23.1.8\nFOUND clang-tidy: 23.1.8\nFOUND JDK: openjdk version \"21.0.13.1\" 2026-11-17 LTS\nFOUND SDK platforms;android-37.0\nFOUND SDK build-tools;36.0.0\nFOUND SDK ndk;29.0.14206865\nFOUND SDK cmake;3.31.6\nFOUND SDK platform-tools\nFOUND SDK cmake: cmake version 3.31.6\nFOUND SDK ninja: 1.12.1\nFOUND adb: Android Debug Bridge version 1.0.41\nFOUND Gradle Wrapper: 9.6.0\nCATALOG CHECK OK: android/gradle/libs.versions.toml matches pinned profile versions\nDOCTOR PASS\n",
+  "format_log": "32 files already formatted\n",
+  "native_build_warnings": [
+    "/usr/include/c++/13/bits/stl_algo.h:1859:32: warning: array subscript 16 is outside array bounds of \u2018std::array<dista::dsp::OmpPath, 4> [1]\u2019 [-Warray-bounds=]"
+  ],
+  "native_test_tail": [
+    "[       OK ] ModuleCTest.ModuleC_DegeneracyRegimes (17 ms)",
+    "[ RUN      ] ModuleCTest.ModuleC_PlaneSwitchAndPartialReset",
+    "[       OK ] ModuleCTest.ModuleC_PlaneSwitchAndPartialReset (38 ms)",
+    "[ RUN      ] ModuleCTest.ModuleC_GatingAndEskfSign",
+    "[       OK ] ModuleCTest.ModuleC_GatingAndEskfSign (1 ms)",
+    "[ RUN      ] ModuleCTest.ModuleC_NonFiniteIngressGuard",
+    "[       OK ] ModuleCTest.ModuleC_NonFiniteIngressGuard (14 ms)",
+    "[ RUN      ] ModuleCTest.RejectNonMonotonicIngressAndRetainLastEstimate",
+    "[       OK ] ModuleCTest.RejectNonMonotonicIngressAndRetainLastEstimate (18 ms)",
+    "[ RUN      ] ModuleCTest.AcousticReplayRejectsAndFreshRecovers",
+    "[       OK ] ModuleCTest.AcousticReplayRejectsAndFreshRecovers (31 ms)",
+    "[ RUN      ] ModuleCTest.DisconnectedDistanceInvalidAndRecovers",
+    "[       OK ] ModuleCTest.DisconnectedDistanceInvalidAndRecovers (28 ms)",
+    "[ RUN      ] ModuleCTest.EskfInvalidTimeAndCovarianceDoNotMutate",
+    "[       OK ] ModuleCTest.EskfInvalidTimeAndCovarianceDoNotMutate (1 ms)",
+    "[ RUN      ] ModuleCTest.ModuleC_ZeroHeapAllocationHotLoop",
+    "[       OK ] ModuleCTest.ModuleC_ZeroHeapAllocationHotLoop (375 ms)",
+    "[ RUN      ] ModuleCTest.ModuleC_LatencyBenchmarkW10",
+    "[BENCH W=10 dim=154] median_ms=787.733 p95_ms=793.823",
+    "[       OK ] ModuleCTest.ModuleC_LatencyBenchmarkW10 (19821 ms)",
+    "[----------] 13 tests from ModuleCTest (20361 ms total)",
+    "",
+    "[----------] Global test environment tear-down",
+    "[==========] 38 tests from 14 test suites ran. (20761 ms total)",
+    "[  PASSED  ] 38 tests."
+  ],
+  "elf_16kb": "ZIPALIGN 16KB OK: android/app/build/outputs/apk/debug/app-debug.apk\nALIGNED (16KB+): android/app/build/outputs/apk/debug/app-debug.apk::lib/arm64-v8a/liboboe.so\nALIGNED (16KB+): android/app/build/outputs/apk/debug/app-debug.apk::lib/arm64-v8a/libc++_shared.so\nALIGNED (16KB+): android/app/build/outputs/apk/debug/app-debug.apk::lib/arm64-v8a/libandroidx.graphics.path.so\nALIGNED (16KB+): android/app/build/outputs/apk/debug/app-debug.apk::lib/arm64-v8a/libdista_logger_jni.so\n"
+}

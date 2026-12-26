@@ -29,3 +29,8 @@
 ## Cycle 2 bounded continuation (owner requested next step)
 
 Run #3 terminal FAIL verified: 12/13 gates, 158/158 tests, Ruff formatting only gate failure, warning comparison identified actionable additions. Cycle 2 applies exact Ruff diff and bounded F-03–F-05 warning corrections, with no model, policy, toolchain or gate changes. AC-AUD-01–07 unchanged; clean exact-SHA CI and normalized warning comparison required. Stop after this second unsuccessful remediation cycle if still not accepted, rather than silently expanding scope. See [terminal and implementation report](module_c_audit_remediation_report.md).
+
+
+## Cycle 2 terminal decision / proposed extension (NOT APPROVED)
+
+Run #4 exact SHA `35ecfa4e74fc1177c3064701b6b1fb2212e936f7` passed 13/13 CI gates and 158/158 executed tests. AC-AUD-06 remains FAIL due one actual new `misc-const-correctness` diagnostic in `native-core/tests/core_tests.cpp:2637`. See [terminal report](module_c_audit_remediation_report.md) and raw warning comparison. Formal independent audit stays BLOCKED. Original two-cycle limit exhausted; no source modification authorized by this docs update. Proposed bounded extension for owner approval: only const-qualify the local read-only allocation-event reference; re-run unchanged full CI and verify zero new warnings, all exact-SHA gates/tests. Do not waive this criterion. If verified, proceed in original order. No math/ABI/pin/gate changes or release.

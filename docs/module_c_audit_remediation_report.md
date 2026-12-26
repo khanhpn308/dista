@@ -71,3 +71,27 @@ Local staging commit `8a62231741f56b06d4ffde8dd995b0a017a45fea` (four source/tes
 - Source candidate: `35ecfa4e74fc1177c3064701b6b1fb2212e936f7`.
 - [Run #4 (51913977820)](https://github.com/khanhpn308/dista/actions/runs/51913977820) — observed `queued`; no terminal conclusion.
 - **BLOCKED pending fresh terminal evidence.** Historical Run #3 remains FAIL (12/13 gates; 158/158 test assertions); new candidate not yet verified. Docs-only checkpoint follow-up; no duplicate CI. Fresh independent audit, MC, Stage 4 and physical / Release remain BLOCKED.
+
+
+## Run #4 terminal verification — 2026-12-26 14:32:53 ICT
+
+**Automated CI: PASS on exact clean source candidate `35ecfa4e74fc1177c3064701b6b1fb2212e936f7`. Overall verify-gates acceptance: FAIL at AC-AUD-06 (one genuine new static-analysis warning); independent audit BLOCKED.** [Run #4](https://github.com/khanhpn308/dista/actions/runs/51913977820), job 160505488565, attempt 1. Downloaded [harness ZIP](https://github.com/khanhpn308/dista/actions/runs/51913977820/artifacts/17899875963) and [diagnostic APK ZIP](https://github.com/khanhpn308/dista/actions/runs/51913977820/artifacts/17898884964); both actual SHA-256 match GitHub artifact metadata. [Raw result](evidence/module_c_ci_run_51913977820_result.json) and [verification details/warning diff](evidence/module_c_ci_run_51913977820.json).
+
+- Harness result initial/final clean SHA exact, profile hash identical to Run #2/#3, 13 enabled gates and 16 commands identical; every command exit 0. Hosted full doctor and 27/27 harness self-tests PASS.
+- Python 3/3 gates, 101/101 pytest (Ruff 32 files already formatted, lint PASS, mypy 26 source files).
+- Native 4/4 gates, 38/38 ASan/UBSan tests, 12/12 golden, clang-tidy exit 0. Actual regression tests F-01–F-05 pass including accepted hot-loop zero allocation assertion.
+- Android 6/6 gates, 7/7 JVM tests, APK and all four arm64 shared libs 16 KB alignment PASS. **158/158 executed tests, 0 failures/errors/skipped.** Cross-checked raw JUnit XML and GTest JSON. No connected device or Stage 4 acceptance.
+- Diagnostic APK SHA-256 `31d2369722fb9226838ae6bfeca34c89fb6a33c14352a921d90d52e88101683a`, independently verified against artifact hash file. Not a GitHub Release.
+- Actual clang-tidy warning lines: Run #2 = 1,401; Run #3 = 1,407; Run #4 = 1,388. Normalized multiset (strip runner workspace prefix and line:column); Run #4 vs #2: 3 additions / 16 removals; vs #3: 1 addition / 20 removals. All previous actionable additions addressed except the following newly emitted const diagnostic. Two unmatched baseline-message changes: existing WorkspaceState padding diagnostic improves 67→58 bytes, sanitizer runtime ABI reserved-identifier warning changed from old allocator symbol to required malloc event hook. No suppression, no blanket warning waiver. GCC OmpPath warning identical in all three runs, retained.
+
+### Blocking condition: AC-AUD-06 zero new warnings
+
+Actual clang-tidy output:
+```
+native-core/tests/core_tests.cpp:2637:3: warning: variable 'allocation_events' of type 'std::atomic<std::size_t> &' (aka 'std::atomic<unsigned long> &') can be declared 'const' [misc-const-correctness]
+  auto& allocation_events = AllocationEvents();
+```
+
+This is a minor test-code const-correctness diagnostic (not an observed mathematical, allocation or runtime failure). The reference is read-only in the test; the callback keeps its separate mutable atomic access. Nonetheless it is a genuine new warning under the approved zero-new-warning rule, not validly waived by CI exit 0. `verify-gates` requires zero new warnings before `independent-audit`, and AC-AUD-06 explicitly requires no new warnings. Prior plan limits two unsuccessful remediation cycles. **Stop; no fresh formal audit, no MC, no Stage 4 or device acceptance, no source modification or Run #5 launched.**
+
+Proposed next bounded remediation, **requires explicit owner approval to extend the two-cycle limit**: change only the local test reference from `auto& allocation_events = AllocationEvents();` to `const auto& allocation_events = AllocationEvents();` (no mutation of the actual callback counter, no change to the positive-control/accepted-allocation assertions). Verify clean diff and re-run the complete unchanged CI on new exact SHA; compare raw warnings to Run #2/#4. Only if all gate and warning criteria PASS, invoke a fresh independent read-only auditor; then full 700 trial MC, Stage 4, physical device acceptance. No pin, sanitizer, tolerance, gate change, main merge or Release APK.
