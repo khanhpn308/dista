@@ -44,3 +44,8 @@ Owner explicitly approved the proposed one-line extension by replying “Đồng
 ## Approved extension terminal outcome
 
 Run #5 verified 13/13 gates, 158/158 tests, zero genuine new warnings, AC-AUD-06 PASS on exact clean source SHA `fc0f5bd96a7251850593876df0538c385107eb3e`. Fresh independent audit now permitted and underway. AC-AUD-07, MC, Stage 4/device remain pending; no release.
+
+
+## Run #5 fresh independent audit terminal / stop decision
+
+Run #5 automated CI/AC-AUD-06 PASS remains verified. [Fresh audit report](module_c_independent_audit_run5.md): FAIL with R5-01 P1 and R5-02–04 P2; AC-AUD-01/04/07 FAIL; no owner risk acceptance. The approved const-only extension is exhausted. No further implementation authorized. Proposed bounded new Tier 2 scope (four confirmed failures plus tests) is NOT APPROVED. Full 700-trial MC, Stage 4, physical and release remain BLOCKED. Existing plan criteria remain unchanged; request explicit owner approval before any further source change.

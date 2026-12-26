@@ -152,3 +152,17 @@ The owner approved the bounded extension in [plan](PLAN_module_c_audit_remediati
 Warning comparison (workspace prefix and line/column stripped; exact diagnostic/message/check multiset): 1,401 → 1,407 → 1,388 → **1,387**. Compared with Run #4, 0 unmatched additions, one removed (local allocation-event const-correctness); compared with Run #3, zero unmatched additions, 20 removed. Compared with Run #2, two unmatched messages are the documented inherited WorkspaceState padding change (67→58 bytes; existing check) and sanitizer ABI reserved-identifier replacement (same existing diagnostic class, required libasan hook). 16 removed. No genuine new warning, no warning suppression; retained GCC OmpPath baseline. AC-AUD-06 PASS.
 
 **Fresh independent audit underway**, exact original commit objects and complete tree/blobs materialized and SHA-verified from GitHub REST (base `4820fe032376dc04da1a69b54bd374a9f0e1b41a`, tree `25a373935df065016da1f42f7774db50b3420b85`, 212 blobs; candidate tree `9a3c13762e35fe3d2d9b88a274fd4c15914fed7c`, 225 blobs; clean detached shallow worktrees). GitHub compare asserts base ancestor (ahead 10, behind 0); full direct tree diff available. The final one-line edit is not a substitute for the complete F-01–F-05 independent audit. Audit verdict pending, MC and Stage 4/physical/release BLOCKED. No source edit or new CI run from this docs-only update.
+
+
+## Run #5 fresh independent audit terminal — 2026-12-26
+
+**CI verify-gates PASS; independent audit FAIL** on exact clean source `fc0f5bd96a7251850593876df0538c385107eb3e`. Separate fresh reviewer completed full F-01–F-05 audit, not a review of the final const line only. [AUDIT report](module_c_independent_audit_run5.md) · [actual counterexample probes](evidence/module_c_audit_run5_probes_20261226.md). 1 P1 / 3 P2 confirmed, no P0 observed, no risk acceptance. Coordinator independently reproduced the Python symptoms on exact clean candidate. Native equivalents for F-04 statically reviewed only.
+
+| Finding | Severity | Status |
+|---|---|---|
+| R5-01 | P1 | Bootstrap sonar replay creates duplicate independent acoustic factor (F-01) |
+| R5-02 | P2 | Python SWF out-of-int64 timestamp poisons replay watermark (F-01) |
+| R5-03 | P2 | Mixed-scale negative distance covariance accepted, sigma zero (F-04) |
+| R5-04 | P2 | Nonfinite derived distance variance triggers failed initialization after committing state (F-04) |
+
+AC-AUD-01/04/07 FAIL; AC-AUD-02/03/05 PASS in reviewed/tested scope; AC-AUD-06 PASS. **Full 700-trial MC BLOCKED; Stage 4, physical acceptance and Release APK BLOCKED.** Previous const-only extension completed; no further source correction authorized. Stop under approved limits, request owner approval for bounded Tier 2 corrective plan for R5-01–04 with atomicity/negative-variance/clock/replay regressions, unchanged full CI and fresh independent audit. No new source changes, no job duplicate or dispatch, no pin/gate/sanitizer/tolerance change, no main merge or Release. Diagnostic CI APK is not release approval.
