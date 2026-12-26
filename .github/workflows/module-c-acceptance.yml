@@ -80,18 +80,34 @@ jobs:
           test -n "$ANDROID_HOME"
           export ANDROID_SDK_ROOT="$ANDROID_HOME"
           printf 'ANDROID_SDK_ROOT=%s\n' "$ANDROID_HOME" >> "$GITHUB_ENV"
-          sdkmanager --version
+          # Hosted images may contain the command-line tools without exporting
+          # their bin directory on PATH. Resolve only the configured SDK root.
+          sdkmanager_bin=
+          for candidate in "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" \
+            "$ANDROID_HOME"/cmdline-tools/*/bin/sdkmanager \
+            "$ANDROID_HOME/tools/bin/sdkmanager"; do
+            if [[ -x "$candidate" ]]; then
+              sdkmanager_bin="$candidate"
+              break
+            fi
+          done
+          if [[ -z "$sdkmanager_bin" ]]; then
+            echo "::error::Android command-line tools not found under ANDROID_HOME"
+            exit 1
+          fi
+          printf 'SDK manager: %s\n' "$sdkmanager_bin" | tee "$RUNNER_TEMP/dista-ci-evidence/sdkmanager-path.log"
+          "$sdkmanager_bin" --version
           # yes can receive SIGPIPE after sdkmanager closes stdin. Verify sdkmanager's
           # own status explicitly rather than ignoring a genuine license failure.
           set +e
-          yes | sdkmanager --licenses > "$RUNNER_TEMP/dista-ci-evidence/sdk-licenses.log" 2>&1
+          yes | "$sdkmanager_bin" --licenses > "$RUNNER_TEMP/dista-ci-evidence/sdk-licenses.log" 2>&1
           license_status=${PIPESTATUS[1]}
           set -e
           test "$license_status" -eq 0
           python3 harness/runner.py sdk-packages > "$RUNNER_TEMP/dista-ci-evidence/sdk-packages.txt"
           mapfile -t packages < "$RUNNER_TEMP/dista-ci-evidence/sdk-packages.txt"
           test "${#packages[@]}" -gt 0
-          sdkmanager "${packages[@]}" 2>&1 | tee "$RUNNER_TEMP/dista-ci-evidence/sdk-install.log"
+          "$sdkmanager_bin" "${packages[@]}" 2>&1 | tee "$RUNNER_TEMP/dista-ci-evidence/sdk-install.log"
 
       - name: Run harness and hook self-tests
         shell: bash

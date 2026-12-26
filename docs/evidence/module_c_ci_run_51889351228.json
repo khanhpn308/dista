@@ -1,0 +1,168 @@
+{
+  "schema_version": 1,
+  "candidate_sha": "46a31d5f30092b14b2e23eb17748f0c789aa3e3f",
+  "run_id": 51889351228,
+  "job_id": 160426869998,
+  "conclusion": "failure",
+  "jobs": [
+    {
+      "id": 160426869998,
+      "name": "Full harness acceptance",
+      "status": "completed",
+      "conclusion": "failure",
+      "run_id": 51889351228,
+      "logs_url": null,
+      "steps": [
+        {
+          "name": "Set up job",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 1
+        },
+        {
+          "name": "Start run provenance",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 2
+        },
+        {
+          "name": "Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 3
+        },
+        {
+          "name": "Validate branch and clean candidate",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 4
+        },
+        {
+          "name": "Run actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 5
+        },
+        {
+          "name": "Run actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 6
+        },
+        {
+          "name": "Run gradle/actions/wrapper-validation@ed408507eac070d1f99cc633dbcf757c94c7933a",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 7
+        },
+        {
+          "name": "Install verified host tool versions",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 8
+        },
+        {
+          "name": "Install Android SDK packages from pinned profile",
+          "status": "completed",
+          "conclusion": "failure",
+          "number": 9
+        },
+        {
+          "name": "Run harness and hook self-tests",
+          "status": "completed",
+          "conclusion": "skipped",
+          "number": 10
+        },
+        {
+          "name": "Verify full pinned toolchain",
+          "status": "completed",
+          "conclusion": "skipped",
+          "number": 11
+        },
+        {
+          "name": "Run all enabled gates without changing the harness",
+          "status": "completed",
+          "conclusion": "skipped",
+          "number": 12
+        },
+        {
+          "name": "Confirm exact-SHA PASS and hash the diagnostic debug APK",
+          "status": "completed",
+          "conclusion": "skipped",
+          "number": 13
+        },
+        {
+          "name": "Store verified debug build artifact",
+          "status": "completed",
+          "conclusion": "skipped",
+          "number": 14
+        },
+        {
+          "name": "Store actual verification evidence",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 15
+        },
+        {
+          "name": "Post Run actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 28
+        },
+        {
+          "name": "Post Run actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065",
+          "status": "completed",
+          "conclusion": "skipped",
+          "number": 29
+        },
+        {
+          "name": "Post Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 30
+        },
+        {
+          "name": "Complete job",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 31
+        }
+      ]
+    }
+  ],
+  "artifacts": [
+    {
+      "id": 17889246400,
+      "name": "dista-harness-evidence-46a31d5f30092b14b2e23eb17748f0c789aa3e3f",
+      "size_in_bytes": 2421,
+      "url": "https://api.github.com/repos/khanhpn308/dista/actions/artifacts/17889246400",
+      "archive_download_url": "https://api.github.com/repos/khanhpn308/dista/actions/artifacts/17889246400/zip",
+      "expired": false,
+      "created_at": "2026-12-26T03:18:33Z",
+      "expires_at": "2027-01-09T03:18:32Z",
+      "updated_at": "2026-12-26T03:18:33Z",
+      "digest": "sha256:1b0c6375c0ed07b9afe8157497971dc9e9ab97b3193a67bfd54f740f05cb6b65",
+      "workflow_run": {
+        "id": 51889351228,
+        "repository_id": 1508333350,
+        "head_repository_id": 1508333350,
+        "head_branch": "feat/module-c-swf-backend",
+        "head_sha": "46a31d5f30092b14b2e23eb17748f0c789aa3e3f"
+      }
+    }
+  ],
+  "diagnostics": [
+    "2026-12-26T03:18:31.0226437Z Successfully installed ast-serialize-0.13.1 clang-format-23.1.8 clang-tidy-23.1.8 cmake-4.5.1 dista-research-0.1.0 iniconfig-2.3.1 librt-0.17.0 mypy-2.5.0 mypy_extensions-1.2.0 ninja-1.13.2 numpy-2.3.5 packaging-26.4 pathspec-1.1.1 pluggy-1.7.0 pygments-2.21.1 pytest-9.2.0 ruff-0.17.8 scipy-1.17.0 typing_extensions-4.16.0",
+    "2026-12-26T03:18:31.3451363Z No broken requirements found.",
+    "2026-12-26T03:18:31.4242522Z g++ (Ubuntu 13.3.0-6ubuntu2~24.04.1) 13.3.0",
+    "2026-12-26T03:18:32.4190077Z /home/runner/work/_temp/bc4a6b6c-30e0-412a-9aaa-a0111f584ac3.sh: line 5: sdkmanager: command not found",
+    "2026-12-26T03:18:32.4197013Z ##[error]Process completed with exit code 127.",
+    "2026-12-26T03:18:33.2755261Z Artifact dista-harness-evidence-46a31d5f30092b14b2e23eb17748f0c789aa3e3f.zip successfully finalized. Artifact ID 17889246400"
+  ],
+  "local_validation": [
+    "workflow YAML and shell syntax PASS",
+    "27/27 harness self-tests PASS on product baseline (not CI candidate)",
+    "SDK resolver fixtures: latest, versioned 12.0, legacy, and missing fail closed"
+  ],
+  "approval": "Owner confirmed feature-branch-only CI activation on 2026-12-26."
+}
