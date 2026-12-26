@@ -16,6 +16,7 @@ struct SessionInput {
   std::FILE* luma = nullptr;
   std::FILE* frames = nullptr;
   std::FILE* imu = nullptr;
+  std::FILE* diagnostics = nullptr;  // Optional derived-data CSV, borrowed for this call.
 };
 
 struct SessionConfig {

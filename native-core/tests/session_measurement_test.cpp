@@ -4,11 +4,13 @@
 #include <unistd.h>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
 #include <memory>
 #include <random>
+#include <string>
 #include <vector>
 
 #include "dista/dsp/chirp_generator.hpp"
@@ -61,7 +63,8 @@ TEST(SessionMeasurementTest, CapturedSensorReplayRequiresFreshFusedDistance) {
   File luma(std::tmpfile());
   File frames(std::tmpfile());
   File imu(std::tmpfile());
-  ASSERT_TRUE(wav && anchors && luma && frames && imu);
+  File diagnostics(std::tmpfile());
+  ASSERT_TRUE(wav && anchors && luma && frames && imu && diagnostics);
   dista::measurement::SessionConfig cfg{};
   cfg.camera.output_width_px = 320;
   cfg.camera.output_height_px = 240;
@@ -113,8 +116,8 @@ TEST(SessionMeasurementTest, CapturedSensorReplayRequiresFreshFusedDistance) {
   for (auto* fp : {wav.get(), anchors.get(), luma.get(), frames.get(), imu.get()}) {
     std::rewind(fp);
   }
-  const dista::measurement::SessionInput input{wav.get(), anchors.get(), luma.get(), frames.get(),
-                                               imu.get()};
+  const dista::measurement::SessionInput input{wav.get(),    anchors.get(), luma.get(),
+                                               frames.get(), imu.get(),     diagnostics.get()};
   const auto result = dista::measurement::MeasureSession(input, cfg);
   ASSERT_EQ(result.status, dista::measurement::Status::kOk)
       << "A frames=" << result.sonar_frames << " C keyframes=" << result.keyframes
@@ -123,10 +126,24 @@ TEST(SessionMeasurementTest, CapturedSensorReplayRequiresFreshFusedDistance) {
   EXPECT_GT(result.imu_updates, 0);
   EXPECT_NEAR(result.distance_m, 1.5, 0.10);
   EXPECT_TRUE(std::isfinite(result.sigma_m));
+  std::rewind(diagnostics.get());
+  std::string trace;
+  std::array<char, 512> line{};
+  while (std::fgets(line.data(), static_cast<int>(line.size()), diagnostics.get())) {
+    const std::string record(line.data());
+    EXPECT_EQ(std::count(record.begin(), record.end(), ','), 17);
+    trace += record;
+  }
+  EXPECT_NE(trace.find("sonar_candidate,"), std::string::npos);
+  EXPECT_NE(trace.find("bootstrap,"), std::string::npos);
+  EXPECT_NE(trace.find("keyframe,"), std::string::npos);
+  EXPECT_NE(trace.find("swf,"), std::string::npos);
+  EXPECT_NE(trace.find("summary,"), std::string::npos);
 
   // Same real processing path cannot manufacture a valid distance without an audio capture.
   auto invalid = input;
   invalid.wav = nullptr;
+  invalid.diagnostics = nullptr;
   const auto rejected = dista::measurement::MeasureSession(invalid, cfg);
   EXPECT_EQ(rejected.status, dista::measurement::Status::kInvalidCapture);
   EXPECT_DOUBLE_EQ(rejected.distance_m, 0.0);
@@ -145,6 +162,7 @@ TEST(SessionMeasurementTest, CapturedSensorReplayRequiresFreshFusedDistance) {
   }
   auto no_echo = input;
   no_echo.wav = silent.get();
+  no_echo.diagnostics = nullptr;
   const auto quiet = dista::measurement::MeasureSession(no_echo, cfg);
   EXPECT_EQ(quiet.status, dista::measurement::Status::kNoEcho);
   EXPECT_DOUBLE_EQ(quiet.distance_m, 0.0);

@@ -1,14 +1,16 @@
 package com.dista.logger.platform.session
 
 import android.os.ParcelFileDescriptor
+import android.util.Log
 import androidx.annotation.Keep
 import org.json.JSONObject
 import java.io.File
+import java.io.IOException
 
 enum class MeasurementStatus(
     val message: String,
 ) {
-    OK("Đo thành công"),
+    OK("Có kết quả ước lượng thực nghiệm"),
     INVALID_CAPTURE("Dữ liệu cảm biến hoặc hiệu chuẩn camera chưa đủ"),
     AUDIO_UNAVAILABLE("Không đọc được âm thanh hoặc timestamp âm thanh"),
     NO_ECHO("Không tìm thấy echo đủ chất lượng"),
@@ -27,7 +29,12 @@ data class MeasurementResult(
     val imuUpdates: Int = 0,
     val visualObservations: Int = 0,
     val storageWarning: String? = null,
+    val diagnosticsWritten: Boolean = false,
+    val diagnosticsLocation: String? = null,
 ) {
+    fun withStorageWarning(message: String): MeasurementResult =
+        copy(storageWarning = listOfNotNull(storageWarning, message).joinToString("; "))
+
     fun toJson(): String =
         JSONObject()
             .put("status", status.name)
@@ -38,6 +45,8 @@ data class MeasurementResult(
             .put("acoustic_updates", acousticUpdates)
             .put("imu_updates", imuUpdates)
             .put("visual_observations", visualObservations)
+            .put("diagnostics_written", diagnosticsWritten)
+            .put("diagnostics_location", diagnosticsLocation ?: JSONObject.NULL)
             .toString(2)
 }
 
@@ -62,13 +71,15 @@ class NativeSessionMeasurement {
         val audio = audioValues(metadata.audioConfig)
         val names = listOf("audio_rx.wav", "audio_anchors.csv", "camera_luma.bin", "camera_frames.csv", "imu.csv")
         val files = mutableListOf<ParcelFileDescriptor>()
+        var diagnostics: ParcelFileDescriptor? = null
         return try {
             names.forEach {
                 files += ParcelFileDescriptor.open(File(directory, it), ParcelFileDescriptor.MODE_READ_ONLY)
             }
+            diagnostics = openDiagnostics(directory)
             val result =
                 nativeMeasure(
-                    files.map { it.fd }.toIntArray(),
+                    (files.map { it.fd } + (diagnostics?.fd ?: -1)).toIntArray(),
                     geometry,
                     camera,
                     audio,
@@ -76,9 +87,22 @@ class NativeSessionMeasurement {
                 )
             parseResult(result)
         } finally {
+            diagnostics?.close()
             files.asReversed().forEach { it.close() }
         }
     }
+
+    private fun openDiagnostics(directory: File): ParcelFileDescriptor? =
+        try {
+            ParcelFileDescriptor.open(
+                File(directory, MeasurementDiagnostics.FILE_NAME),
+                ParcelFileDescriptor.MODE_CREATE or ParcelFileDescriptor.MODE_WRITE_ONLY or
+                    ParcelFileDescriptor.MODE_TRUNCATE,
+            )
+        } catch (ex: IOException) {
+            Log.w("DistaMeasurement", "Unable to open diagnostics CSV", ex)
+            null
+        }
 
     private fun geometryValues(
         cam: CameraMetadataSnapshot,
@@ -145,11 +169,12 @@ class NativeSessionMeasurement {
             acousticUpdates = values[ACOUSTIC_UPDATES_INDEX].toInt(),
             imuUpdates = values[IMU_UPDATES_INDEX].toInt(),
             visualObservations = values[VISUAL_OBSERVATIONS_INDEX].toInt(),
+            diagnosticsWritten = values[DIAGNOSTICS_WRITTEN_INDEX] == 1.0,
         )
     }
 
     companion object {
-        private const val RESULT_SIZE = 8
+        private const val RESULT_SIZE = 9
         private const val CROP_DIMENSIONS = 4
         private const val CALIBRATION_DIMENSIONS = 5
         private const val STATUS_INDEX = 0
@@ -160,6 +185,7 @@ class NativeSessionMeasurement {
         private const val ACOUSTIC_UPDATES_INDEX = 5
         private const val IMU_UPDATES_INDEX = 6
         private const val VISUAL_OBSERVATIONS_INDEX = 7
+        private const val DIAGNOSTICS_WRITTEN_INDEX = 8
 
         init {
             System.loadLibrary("dista_logger_jni")

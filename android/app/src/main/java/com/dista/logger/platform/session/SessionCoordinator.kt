@@ -49,7 +49,11 @@ class SessionCoordinator(
         val hasCamera =
             ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) ==
                 PackageManager.PERMISSION_GRANTED
-        return hasAudio && hasCamera
+        val hasLegacyStorage =
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q ||
+                ContextCompat.checkSelfPermission(context, Manifest.permission.WRITE_EXTERNAL_STORAGE) ==
+                PackageManager.PERMISSION_GRANTED
+        return hasAudio && hasCamera && hasLegacyStorage
     }
 
     fun startSession(
@@ -99,15 +103,16 @@ class SessionCoordinator(
                 MeasurementResult(MeasurementStatus.INVALID_CAPTURE)
             } else {
                 measurementSession = false
-                val result =
+                val measured =
                     try {
                         measurement.measure(directory, metadata)
                     } catch (ex: IOException) {
                         Log.w(TAG, "Unable to read capture", ex)
                         MeasurementResult(MeasurementStatus.INVALID_CAPTURE)
                     }
+                val result = MeasurementDiagnostics.publish(context, directory, measured)
                 if (!writeMetadata(File(directory, "measurement_result.json"), result.toJson())) {
-                    result.copy(storageWarning = "Unable to save result; raw capture retained")
+                    result.withStorageWarning("Unable to save result; raw capture retained")
                 } else {
                     val rawFiles = listOf("audio_rx.wav", "camera_luma.bin")
                     val removed =
@@ -116,7 +121,7 @@ class SessionCoordinator(
                                 val raw = File(directory, name)
                                 !raw.exists() || raw.delete()
                             }.all { it }
-                    if (removed) result else result.copy(storageWarning = "Unable to delete some raw capture files")
+                    if (removed) result else result.withStorageWarning("Unable to delete some raw capture files")
                 }
             }
         }
@@ -220,7 +225,7 @@ class SessionCoordinator(
     private fun validateStartPreconditions(audioConfig: AudioCaptureConfig): String? =
         when {
             recording -> lastError ?: "Session already recording"
-            !hasRequiredPermissions() -> "RECORD_AUDIO and CAMERA permissions are required"
+            !hasRequiredPermissions() -> "Required microphone, camera or legacy storage permission missing"
             else -> audioConfig.validate().takeIf { it.isNotEmpty() }?.joinToString("; ")
         }
 

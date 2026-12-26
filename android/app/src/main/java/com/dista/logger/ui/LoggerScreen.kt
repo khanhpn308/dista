@@ -154,6 +154,7 @@ private fun MeasurementCard(state: LoggerUiState) {
                 result.sigmaM?.let { Text(String.format(Locale.US, "Độ lệch chuẩn: %.3f m", it)) }
                 Text("Echo chấp nhận: ${result.acousticUpdates} | IMU: ${result.imuUpdates}")
                 Text("Keyframe: ${result.keyframes} | Quan sát ảnh: ${result.visualObservations}")
+                result.diagnosticsLocation?.let { Text("CSV: $it") }
                 result.storageWarning?.let { Text(it, color = MaterialTheme.colorScheme.error) }
             } else {
                 Text("Hướng máy thẳng vào tường, giữ yên khi bắt đầu. Tự đo trong 6 giây.")
@@ -170,7 +171,7 @@ private fun CapabilityCard(state: LoggerUiState) {
             val unprocText = if (state.supportsUnprocessed) "SUPPORTED" else "NOT REPORTED"
             Text("UNPROCESSED Audio Source: $unprocText", style = MaterialTheme.typography.bodyMedium)
             val permText = if (state.hasPermissions) "GRANTED" else "MISSING"
-            Text("Mic + Camera Permissions: $permText", style = MaterialTheme.typography.bodyMedium)
+            Text("Required Permissions: $permText", style = MaterialTheme.typography.bodyMedium)
         }
     }
 }
@@ -182,7 +183,7 @@ private fun PermissionCard(
 ) {
     Card(modifier = Modifier.fillMaxWidth()) {
         Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text("Grant Microphone and Camera permissions to start logging.")
+            Text("Grant microphone, camera and any required legacy storage permissions.")
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Button(onClick = onRequestPermissions) { Text("Grant") }
                 OutlinedButton(onClick = onOpenSettings) { Text("Settings") }

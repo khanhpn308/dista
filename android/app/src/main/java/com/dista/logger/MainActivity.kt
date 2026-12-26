@@ -3,6 +3,7 @@ package com.dista.logger
 import android.Manifest
 import android.content.Intent
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
 import androidx.activity.ComponentActivity
@@ -42,9 +43,12 @@ class MainActivity : ComponentActivity() {
                     actions =
                         LoggerScreenActions(
                             onRequestPermissions = {
-                                permissionLauncher.launch(
-                                    arrayOf(Manifest.permission.RECORD_AUDIO, Manifest.permission.CAMERA),
-                                )
+                                val permissions =
+                                    mutableListOf(Manifest.permission.RECORD_AUDIO, Manifest.permission.CAMERA)
+                                if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
+                                    permissions += Manifest.permission.WRITE_EXTERNAL_STORAGE
+                                }
+                                permissionLauncher.launch(permissions.toTypedArray())
                             },
                             onOpenSettings = {
                                 val intent =

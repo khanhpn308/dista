@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <array>
+#include <chrono>
 #include <cmath>
 #include <cstring>
 #include <limits>
@@ -34,6 +35,105 @@ struct Anchor {
 };
 
 using Line = std::array<char, 256>;
+using Clock = std::chrono::steady_clock;
+
+constexpr double kUnavailable = std::numeric_limits<double>::quiet_NaN();
+
+struct TraceRow {
+  const char* event;
+  std::int64_t frame = 0;
+  std::int64_t time_ns = 0;
+  std::int64_t packet_ns = 0;
+  int candidate = -1;
+  double tau_s = kUnavailable;
+  double psr = kUnavailable;
+  double candidate_m = kUnavailable;
+  double dp_up = kUnavailable;
+  double dp_down = kUnavailable;
+  double lag_up = kUnavailable;
+  double lag_down = kUnavailable;
+  double distance_m = kUnavailable;
+  double sigma_m = kUnavailable;
+  int accepted = -1;
+  int valid = -1;
+  double elapsed_ms = kUnavailable;
+  int status = -1;
+};
+
+double ElapsedMs(Clock::time_point start) {
+  return std::chrono::duration<double, std::milli>(Clock::now() - start).count();
+}
+
+class Trace {
+ public:
+  Trace(std::FILE* file, const Result& result) : file_(file), result_(result) {
+    if (file_) {
+      static_cast<void>(
+          std::fputs("event,frame_id,time_ns,packet_ns,candidate_index,tau_s,psr,candidate_m,"
+                     "dp_up_sample,dp_down_sample,lag_up_samples,lag_down_samples,distance_m,"
+                     "sigma_m,accepted,valid,elapsed_ms,status\n",
+                     file_));
+    }
+  }
+
+  ~Trace() {
+    TraceRow row{"summary"};
+    row.distance_m = result_.distance_m;
+    row.sigma_m = result_.sigma_m;
+    row.valid = result_.status == Status::kOk ? 1 : 0;
+    row.status = static_cast<int>(result_.status);
+    row.elapsed_ms = ElapsedMs(start_);
+    Write(row);
+  }
+
+  void Write(const TraceRow& row) const {
+    if (file_) {
+      static_cast<void>(std::fprintf(
+          file_,
+          "%s,%lld,%lld,%lld,%d,%.12g,%.12g,%.12g,%.12g,%.12g,%.12g,%.12g,%.12g,"
+          "%.12g,%d,%d,%.6f,%d\n",
+          row.event, static_cast<long long>(row.frame), static_cast<long long>(row.time_ns),
+          static_cast<long long>(row.packet_ns), row.candidate, row.tau_s, row.psr, row.candidate_m,
+          row.dp_up, row.dp_down, row.lag_up, row.lag_down, row.distance_m, row.sigma_m,
+          row.accepted, row.valid, row.elapsed_ms, row.status));
+    }
+  }
+
+  void Timing(const char* event, Clock::time_point start, std::int64_t frame = 0) const {
+    TraceRow row{event};
+    row.frame = frame;
+    row.elapsed_ms = ElapsedMs(start);
+    Write(row);
+  }
+
+ private:
+  std::FILE* file_;
+  const Result& result_;
+  Clock::time_point start_ = Clock::now();
+};
+
+void TraceSonar(const Trace& trace, const std::vector<dsp::SonarFrameOutput>& sonar) {
+  for (const auto& frame : sonar) {
+    TraceRow row{"sonar_frame"};
+    row.packet_ns = frame.timestamp_boottime_ns;
+    row.dp_up = frame.has_dp_up ? frame.dp_up.sub_sample_idx : kUnavailable;
+    row.dp_down = frame.has_dp_down ? frame.dp_down.sub_sample_idx : kUnavailable;
+    row.valid = frame.is_unclipped ? 1 : 0;
+    trace.Write(row);
+    row.event = "sonar_candidate";
+    const auto count = std::min(frame.num_candidates, frame.candidates.size());
+    for (std::size_t i = 0; i < count; ++i) {
+      const auto& candidate = frame.candidates[i];
+      row.candidate = static_cast<int>(i);
+      row.tau_s = candidate.tau_echo_s;
+      row.psr = candidate.psr;
+      row.candidate_m = candidate.distance_m;
+      row.lag_up = candidate.lag_up_samples;
+      row.lag_down = candidate.lag_down_samples;
+      trace.Write(row);
+    }
+  }
+}
 
 bool Header(std::FILE* stream, const char* expected) {
   Line line{};
@@ -211,7 +311,8 @@ bool ToPacket(const dsp::SonarFrameOutput& frame, swf::AcousticPacket* packet) {
 }
 
 bool Bootstrap(const swf::AcousticPacket& packet, const swf::SwfConfig& cfg,
-               const vio::InertialInitResult& imu, swf::PlaneState* plane, double* sigma_m) {
+               const vio::InertialInitResult& imu, swf::PlaneState* plane, double* sigma_m,
+               int* candidate_index) {
   const swf::AcousticCandidate* best = nullptr;
   double best_var = 0.0;
   for (std::size_t i = 0; i < packet.num_candidates; ++i) {
@@ -222,6 +323,7 @@ bool Bootstrap(const swf::AcousticPacket& packet, const swf::SwfConfig& cfg,
     if (std::isfinite(var) && (!best || c.psr > best->psr)) {
       best = &c;
       best_var = var;
+      *candidate_index = static_cast<int>(i);
     }
   }
   if (best == nullptr) {
@@ -272,6 +374,7 @@ bool TakeLatest(const std::vector<dsp::SonarFrameOutput>& sonar, std::size_t* ne
 
 Result MeasureSession(const SessionInput& input, const SessionConfig& config) {
   Result result{};
+  const Trace trace(input.diagnostics, result);
   if (!input.wav || !input.anchors || !input.luma || !input.frames || !input.imu ||
       !config.camera.IsValid() || !config.sonar.IsValid() || config.camera.output_width_px > 1920 ||
       config.camera.output_height_px > 1080) {
@@ -280,11 +383,19 @@ Result MeasureSession(const SessionInput& input, const SessionConfig& config) {
   std::vector<Frame> frames;
   std::vector<vio::RawImuSample> acc;
   std::vector<vio::RawImuSample> gyro;
-  if (!ReadFrames(input.frames, config, &frames) || !ReadImu(input.imu, &acc, &gyro)) {
+  const auto metadata_start = Clock::now();
+  const bool metadata_ok =
+      ReadFrames(input.frames, config, &frames) && ReadImu(input.imu, &acc, &gyro);
+  trace.Timing("metadata_io", metadata_start);
+  if (!metadata_ok) {
     return result;
   }
   std::vector<dsp::SonarFrameOutput> sonar;
-  if (!ReadSonar(input, config, &sonar)) {
+  const auto sonar_start = Clock::now();
+  const bool sonar_ok = ReadSonar(input, config, &sonar);
+  trace.Timing("sonar_dsp", sonar_start);
+  TraceSonar(trace, sonar);
+  if (!sonar_ok) {
     result.status = Status::kAudioUnavailable;
     return result;
   }
@@ -337,18 +448,33 @@ Result MeasureSession(const SessionInput& input, const SessionConfig& config) {
       swf::AcousticPacket packet{};
       swf::PlaneState plane{};
       double sigma_m = 0.0;
+      int bootstrap_candidate = -1;
       if (!TakeLatest(sonar, &sonar_next, frame.time_ns, max_age, &packet) ||
-          !Bootstrap(packet, swf_cfg, init, &plane, &sigma_m)) {
+          !Bootstrap(packet, swf_cfg, init, &plane, &sigma_m, &bootstrap_candidate)) {
         continue;
       }
+      TraceRow bootstrap{"bootstrap"};
+      bootstrap.frame = frame.id;
+      bootstrap.time_ns = frame.time_ns;
+      bootstrap.packet_ns = packet.timestamp_boottime_ns;
+      bootstrap.candidate = bootstrap_candidate;
+      bootstrap.distance_m = plane.d_m;
+      bootstrap.sigma_m = sigma_m;
+      trace.Write(bootstrap);
       vio::PoseState pose{};
       pose.rotation_wb = init.rotation_wb0;
       pose.gyro_bias_rad_s = init.gyro_bias_rad_s;
-      if (!frontend.ProcessFrame(frame.id, frame.time_ns, luma.data(), gyro, acc,
-                                 pose.gyro_bias_rad_s, pose.acc_bias_m_s2, nullptr, nullptr,
-                                 nullptr, &frame_output) ||
-          !backend.InitializeStatic(pose, plane, frame.time_ns, frame.id, 0.0, true,
-                                    swf_cfg.init_normal_prior_sigma_rad, sigma_m, &estimate)) {
+      const auto vio_start = Clock::now();
+      const bool vio_ok = frontend.ProcessFrame(frame.id, frame.time_ns, luma.data(), gyro, acc,
+                                                pose.gyro_bias_rad_s, pose.acc_bias_m_s2, nullptr,
+                                                nullptr, nullptr, &frame_output);
+      trace.Timing("vio_imu", vio_start, frame.id);
+      const auto swf_start = Clock::now();
+      const bool swf_ok = vio_ok && backend.InitializeStatic(
+                                        pose, plane, frame.time_ns, frame.id, 0.0, true,
+                                        swf_cfg.init_normal_prior_sigma_rad, sigma_m, &estimate);
+      trace.Timing("swf_init", swf_start, frame.id);
+      if (!swf_ok) {
         result.status = Status::kBackendFailed;
         return result;
       }
@@ -357,9 +483,12 @@ Result MeasureSession(const SessionInput& input, const SessionConfig& config) {
     }
 
     const auto ref_id = frontend.KeyframeFrameId();
-    if (!frontend.ProcessFrame(frame.id, frame.time_ns, luma.data(), gyro, acc,
-                               estimate.state.gyro_bias_rad_s, estimate.state.acc_bias_m_s2,
-                               nullptr, nullptr, nullptr, &frame_output)) {
+    const auto vio_start = Clock::now();
+    const bool vio_ok = frontend.ProcessFrame(
+        frame.id, frame.time_ns, luma.data(), gyro, acc, estimate.state.gyro_bias_rad_s,
+        estimate.state.acc_bias_m_s2, nullptr, nullptr, nullptr, &frame_output);
+    trace.Timing("vio_imu", vio_start, frame.id);
+    if (!vio_ok) {
       result.status = Status::kBackendFailed;
       return result;
     }
@@ -393,10 +522,23 @@ Result MeasureSession(const SessionInput& input, const SessionConfig& config) {
     }
     key.has_acoustic_packet =
         TakeLatest(sonar, &sonar_next, frame.time_ns, max_age, &key.acoustic_packet);
-    if (!backend.ProcessKeyframe(key, &estimate)) {
+    const auto swf_start = Clock::now();
+    const bool swf_ok = backend.ProcessKeyframe(key, &estimate);
+    trace.Timing("swf", swf_start, frame.id);
+    if (!swf_ok) {
       result.status = Status::kBackendFailed;
       return result;
     }
+    TraceRow fused{"keyframe"};
+    fused.frame = frame.id;
+    fused.time_ns = frame.time_ns;
+    fused.packet_ns = key.has_acoustic_packet ? key.acoustic_packet.timestamp_boottime_ns : 0;
+    fused.candidate = estimate.acoustic_candidate_index;
+    fused.distance_m = estimate.d_perp_m;
+    fused.sigma_m = estimate.sigma_d_m;
+    fused.accepted = estimate.acoustic_accepted ? 1 : 0;
+    fused.valid = estimate.distance_valid ? 1 : 0;
+    trace.Write(fused);
     ++result.keyframes;
     if (key.has_imu_preint && key.imu_preint.imu_valid) {
       ++result.imu_updates;

@@ -18,27 +18,29 @@ struct FileCloser {
 };
 using File = std::unique_ptr<std::FILE, FileCloser>;
 
-File DuplicateFile(jint fd) {
+File DuplicateFile(jint fd, const char* mode = "rb") {
   const int copy = fd >= 0 ? ::dup(fd) : -1;
   if (copy < 0) {
     return File(nullptr);
   }
-  auto* file = ::fdopen(copy, "rb");
+  auto* file = ::fdopen(copy, mode);
   if (file == nullptr) {
     ::close(copy);
   }
   return File(file);
 }
 
-jdoubleArray ReturnResult(JNIEnv* env, const dista::measurement::Result& result) {
-  const std::array<jdouble, 8> values{static_cast<double>(result.status),
+jdoubleArray ReturnResult(JNIEnv* env, const dista::measurement::Result& result,
+                          bool diagnostics_written = false) {
+  const std::array<jdouble, 9> values{static_cast<double>(result.status),
                                       result.distance_m,
                                       result.sigma_m,
                                       static_cast<double>(result.sonar_frames),
                                       static_cast<double>(result.keyframes),
                                       static_cast<double>(result.acoustic_updates),
                                       static_cast<double>(result.imu_updates),
-                                      static_cast<double>(result.visual_observations)};
+                                      static_cast<double>(result.visual_observations),
+                                      diagnostics_written ? 1.0 : 0.0};
   const auto count = static_cast<jsize>(values.size());
   jdoubleArray array = env->NewDoubleArray(count);
   if (array == nullptr || env->ExceptionCheck()) {
@@ -58,7 +60,7 @@ Java_com_dista_logger_platform_session_NativeSessionMeasurement_nativeMeasure(
   if (!fd_array || !geometry_array || !camera_array || !audio_array) {
     return ReturnResult(env, result);
   }
-  constexpr jsize kFds = 5;
+  constexpr jsize kFds = 6;
   constexpr jsize kGeometry = 13;
   constexpr jsize kCamera = 13;
   constexpr jsize kAudio = 7;
@@ -129,17 +131,21 @@ Java_com_dista_logger_platform_session_NativeSessionMeasurement_nativeMeasure(
   config.sonar.period_s = audio[5];
   config.sonar.chirp.amplitude = audio[6];
 
+  bool diagnostics_written = false;
   try {
     const auto wav = DuplicateFile(fds[0]);
     const auto anchors = DuplicateFile(fds[1]);
     const auto luma = DuplicateFile(fds[2]);
     const auto frames = DuplicateFile(fds[3]);
     const auto imu = DuplicateFile(fds[4]);
-    const dista::measurement::SessionInput input{wav.get(), anchors.get(), luma.get(), frames.get(),
-                                                 imu.get()};
+    const auto diagnostic = DuplicateFile(fds[5], "wb");
+    const dista::measurement::SessionInput input{wav.get(),    anchors.get(), luma.get(),
+                                                 frames.get(), imu.get(),     diagnostic.get()};
     result = dista::measurement::MeasureSession(input, config);
+    diagnostics_written =
+        diagnostic && std::fflush(diagnostic.get()) == 0 && !std::ferror(diagnostic.get());
   } catch (const std::exception&) {
     result.status = dista::measurement::Status::kBackendFailed;
   }
-  return ReturnResult(env, result);
+  return ReturnResult(env, result, diagnostics_written);
 }

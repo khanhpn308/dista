@@ -2594,6 +2594,7 @@ bool SwfBackend::ProcessKeyframeImpl(const KeyframeInput& kf, SwfEstimate* out) 
   est.chi2_dof = solved_chi2_dof;
   est.num_lm_iters = num_lm_iters;
   est.acoustic_accepted = has_gating && gating.accepted;
+  est.acoustic_candidate_index = est.acoustic_accepted ? gating.candidate_idx : -1;
   est.visual_inliers = solved_visual_inliers;
   est.margin_strategy = margin_strategy;
   est.reset_triggered = reset_triggered;
