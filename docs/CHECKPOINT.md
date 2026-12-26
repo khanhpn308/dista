@@ -168,3 +168,7 @@ Owner rejected the prior logger-only APK and requested an integrated physical me
 ## Integrated C + D Run #6 terminal verification — 2026-12-26
 
 [Run #6](https://github.com/khanhpn308/dista/actions/runs/51929747939) **FAIL** at Detekt on clean candidate `f1d9bc5265e84606cdba619f4e10e3e29b8722ee`. Android build and 16 KB packaging passed, but CI withheld the APK artifact. The two Detekt findings concern the session guard and the filename for `LoggerScreenActions`. See the [experiment report](module_cd_device_experiment_report.md) for exact evidence and the scoped Kotlin fix. Historical independent audit remains FAIL. Full MC, Stage 4, and physical acceptance remain pending.
+
+## Integrated C + D Run #7 terminal verification — 2026-12-26
+
+[Run #7](https://github.com/khanhpn308/dista/actions/runs/51932979622) **FAIL** at KtLint on clean candidate `7eb1380836f2cc42d76b2eb5d0e2d853f3dfeab2`. Detekt, the Android build, 16 KB alignment and all 159 tests passed. CI withheld the APK artifact. [Experiment report](module_cd_device_experiment_report.md).

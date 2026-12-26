@@ -1,0 +1,61 @@
+> Task :app:detekt
+> Task :app:loadKtlintReporters
+> Task :app:runKtlintCheckOverAndroidTestDebugSourceSet NO-SOURCE
+> Task :app:ktlintAndroidTestDebugSourceSetCheck SKIPPED
+> Task :app:runKtlintCheckOverAndroidTestReleaseSourceSet NO-SOURCE
+> Task :app:ktlintAndroidTestReleaseSourceSetCheck SKIPPED
+> Task :app:runKtlintCheckOverAndroidTestSourceSet NO-SOURCE
+> Task :app:ktlintAndroidTestSourceSetCheck SKIPPED
+> Task :app:runKtlintCheckOverDebugSourceSet NO-SOURCE
+> Task :app:ktlintDebugSourceSetCheck SKIPPED
+> Task :app:runKtlintCheckOverReleaseSourceSet NO-SOURCE
+> Task :app:ktlintReleaseSourceSetCheck SKIPPED
+> Task :app:runKtlintCheckOverTestDebugSourceSet NO-SOURCE
+> Task :app:ktlintTestDebugSourceSetCheck SKIPPED
+> Task :app:runKtlintCheckOverTestFixturesDebugSourceSet NO-SOURCE
+> Task :app:ktlintTestFixturesDebugSourceSetCheck SKIPPED
+> Task :app:runKtlintCheckOverTestFixturesReleaseSourceSet NO-SOURCE
+> Task :app:ktlintTestFixturesReleaseSourceSetCheck SKIPPED
+> Task :app:runKtlintCheckOverTestFixturesSourceSet NO-SOURCE
+> Task :app:ktlintTestFixturesSourceSetCheck SKIPPED
+> Task :app:runKtlintCheckOverTestReleaseSourceSet NO-SOURCE
+> Task :app:ktlintTestReleaseSourceSetCheck SKIPPED
+> Task :app:runKtlintCheckOverKotlinScripts
+> Task :app:ktlintKotlinScriptCheck
+> Task :app:runKtlintCheckOverTestSourceSet
+> Task :app:ktlintTestSourceSetCheck
+> Task :app:runKtlintCheckOverMainSourceSet
+
+> Task :app:ktlintMainSourceSetCheck FAILED
+/home/runner/work/dista/dista/android/app/src/main/java/com/dista/logger/platform/session/NativeSessionMeasurement.kt:8:30 Newline expected after opening parenthesis
+/home/runner/work/dista/dista/android/app/src/main/java/com/dista/logger/platform/session/NativeSessionMeasurement.kt:8:49 Newline expected before closing parenthesis
+/home/runner/work/dista/dista/android/app/src/main/java/com/dista/logger/platform/session/NativeSessionMeasurement.kt:81:32 Newline expected after opening parenthesis
+/home/runner/work/dista/dista/android/app/src/main/java/com/dista/logger/platform/session/NativeSessionMeasurement.kt:81:61 Parameter should start on a newline
+/home/runner/work/dista/dista/android/app/src/main/java/com/dista/logger/platform/session/NativeSessionMeasurement.kt:81:86 Newline expected before closing parenthesis
+/home/runner/work/dista/dista/android/app/src/main/java/com/dista/logger/platform/session/NativeSessionMeasurement.kt:98:35 Newline expected after opening parenthesis
+/home/runner/work/dista/dista/android/app/src/main/java/com/dista/logger/platform/session/NativeSessionMeasurement.kt:98:64 Parameter should start on a newline
+/home/runner/work/dista/dista/android/app/src/main/java/com/dista/logger/platform/session/NativeSessionMeasurement.kt:98:89 Newline expected before closing parenthesis
+/home/runner/work/dista/dista/android/app/src/main/java/com/dista/logger/platform/session/SessionCoordinator.kt:114:33 Expected newline before '.'
+/home/runner/work/dista/dista/android/app/src/main/java/com/dista/logger/ui/LoggerScreen.kt:89:35 Newline expected after opening parenthesis
+/home/runner/work/dista/dista/android/app/src/main/java/com/dista/logger/ui/LoggerScreen.kt:89:57 Parameter should start on a newline
+/home/runner/work/dista/dista/android/app/src/main/java/com/dista/logger/ui/LoggerScreen.kt:89:99 Newline expected before closing parenthesis
+/home/runner/work/dista/dista/android/app/src/main/java/com/dista/logger/ui/LoggerScreen.kt:103:27 Newline expected after opening parenthesis
+/home/runner/work/dista/dista/android/app/src/main/java/com/dista/logger/ui/LoggerScreen.kt:103:49 Parameter should start on a newline
+/home/runner/work/dista/dista/android/app/src/main/java/com/dista/logger/ui/LoggerScreen.kt:103:78 Newline expected before closing parenthesis
+
+FAILURE: Build failed with an exception.
+
+* What went wrong:
+Execution failed for task ':app:ktlintMainSourceSetCheck' (registered by plugin 'org.jlleitschuh.gradle.ktlint').
+> A failure occurred while executing org.jlleitschuh.gradle.ktlint.worker.ConsoleReportWorkAction
+   > KtLint found code style violations. Please see the following reports:
+     - /home/runner/work/dista/dista/android/app/build/reports/ktlint/ktlintMainSourceSetCheck/ktlintMainSourceSetCheck.txt
+
+* Try:
+> Run with --stacktrace option to get the stack trace.
+> Run with --info or --debug option to get more log output.
+> Run with --scan to get full insights from a Build Scan (powered by Develocity).
+> Get more help at https://help.gradle.org.
+
+BUILD FAILED in 18s
+8 actionable tasks: 8 executed

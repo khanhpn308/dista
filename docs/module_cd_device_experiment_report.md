@@ -25,3 +25,13 @@ The downloaded source archive rehashed as Git tree `fc534bfd745a9a581df211b6be36
 The approved [experiment plan](PLAN_module_cd_device_experiment.md) covers Android build verification. The follow-up source commit groups the existing recording/session eligibility check and moves `LoggerScreenActions` unchanged into a matching file. The guard was checked across all 16 Boolean/nullability combinations. Exact-commit pinned CI is required for the new verdict. Existing pins, gates, sanitizers and tolerances apply.
 
 Historical independent audit remains **FAIL**. Full Monte Carlo, formal Stage 4 acceptance, physical device acceptance and Release remain pending.
+
+## Run #7 — 2026-12-26
+
+**CI FAIL.** [Run #7](https://github.com/khanhpn308/dista/actions/runs/51932979622), job `160565998422`, attempt 1, finished at 17:34:25 ICT. The initial and final Git status in [result.json](evidence/module_cd_run_51932979622_result.json) was clean at `7eb1380836f2cc42d76b2eb5d0e2d853f3dfeab2`. Downloaded [evidence ZIP](https://github.com/khanhpn308/dista/actions/runs/51932979622/artifacts/17907580598) SHA-256 `64853165531a0fc08a03f99a70852105c4d17bf53e5ba23f4e2cd315f518c372` matches artifact metadata and job log.
+
+All 13 gates and 16 commands executed. Twelve gates passed; 15 commands exited 0. The 159 tests (101 Python, 39 sanitized native, 12 golden, 7 JVM) had zero reported failures, errors or skips, cross-checked against the raw reports. The Android build and 16 KB alignment gate passed. Detekt passed and KtLint failed on 15 formatting diagnostics across the measurement facade, coordinator and screen. [Kotlin static analysis log](evidence/module_cd_run_51932979622_kotlin_static.log). The workflow skipped APK verification and upload after the failure. APK hash, signing and binary manifest inspection remain pending.
+
+The exact source archive rehashed as Git tree `02abaa73aca17b701f357a0b6c21d611547e9fa4`. Default Measure mode still passes actual captured audio, timing, camera and IMU data through `NativeSessionMeasurement` to the A/B/C pipeline after STOP.
+
+The follow-up source commit applies KtLint formatting only to the three files identified by CI. Standalone KtLint 1.8.0 reproduced all 15 CI diagnostics and passed on the three formatted files. The standalone check differs from the Gradle gate and also flags rules on untouched files that the CI log did not report. Full verdict depends on the next exact-commit CI result. No toolchain, gate, sanitizer, tolerance or measurement logic edits were needed. Historical audit remains **FAIL**. Full Monte Carlo, Stage 4 and physical acceptance remain pending.
