@@ -1,0 +1,26 @@
+
+> Task :app:detekt
+Successfully generated html at file:///home/runner/work/dista/dista/android/app/build/reports/detekt/detekt.html
+Successfully generated markdown at file:///home/runner/work/dista/dista/android/app/build/reports/detekt/detekt.md
+Successfully generated sarif at file:///home/runner/work/dista/dista/android/app/build/reports/detekt/detekt.sarif
+Successfully generated checkstyle at file:///home/runner/work/dista/dista/android/app/build/reports/detekt/detekt.xml
+e: /home/runner/work/dista/dista/android/app/src/main/java/com/dista/logger/platform/session/SessionCoordinator.kt:97:17 This condition is too complex (4). The defined maximum number of allowed conditions is set to '3' [ComplexCondition]
+e: /home/runner/work/dista/dista/android/app/src/main/java/com/dista/logger/ui/LoggerScreen.kt:27:12 The file name 'LoggerScreen' does not match the name of the single top-level declaration 'LoggerScreenActions'. [MatchingDeclarationName]
+
+
+> Task :app:detekt FAILED
+
+FAILURE: Build failed with an exception.
+
+* What went wrong:
+Execution failed for task ':app:detekt'.
+> Analysis failed with 2 issues.
+
+* Try:
+> Run with --stacktrace option to get the stack trace.
+> Run with --info or --debug option to get more log output.
+> Run with --scan to get full insights from a Build Scan (powered by Develocity).
+> Get more help at https://help.gradle.org.
+
+BUILD FAILED in 6s
+1 actionable task: 1 executed
