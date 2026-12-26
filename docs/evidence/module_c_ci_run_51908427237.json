@@ -1,0 +1,156 @@
+{
+  "normalization": "strip runner workspace prefix and all line:column pairs; multiset compare preserving message/check ID",
+  "run2_warning_lines": 1401,
+  "run3_warning_lines": 1407,
+  "run2_normalized_unique": 276,
+  "run3_normalized_unique": 280,
+  "new_unmatched": {
+    "native-core/src/swf/adaptive_eskf.cpp:LOC: warning: variable 'solver' of type 'Eigen::SelfAdjointEigenSolver<Eigen::Matrix<double, 19, 19>>' can be declared 'const' [misc-const-correctness]": 1,
+    "native-core/src/swf/adaptive_eskf.cpp:LOC: warning: no header providing \"Eigen::EigenvaluesOnly\" is directly included [misc-include-cleaner]": 1,
+    "native-core/src/swf/adaptive_eskf.cpp:LOC: warning: no header providing \"Eigen::Success\" is directly included [misc-include-cleaner]": 1,
+    "native-core/src/swf/swf_backend.cpp:LOC: warning: Excessive padding in 'struct dista::swf::WorkspaceState' (58 padding bytes, where 10 is optimal). Optimal fields order: fej_plane, plane, last_estimate, priors, visual_links, num_imu_links, num_visual_links, num_acoustic_links, fej_dt_clock_s, dt_clock_s, prev_accepted_tau_s, prev_accepted_t_ns, last_seen_acoustic_t_ns, last_sonar_jump_m, last_cov, fej_states, window, acoustic_links, imu_links, num_window, num_fej_states, active_prior, last_cov_dim, vis_fail_count, sonar_fail_count, chi2_fail_count, last_sonar_jump_sign, has_fej_plane, has_fej_dt, has_last_cov, has_last_valid_distance, has_prev_accepted_tau, has_prev_accepted_t, consider reordering the fields or adding explicit padding members [clang-analyzer-optin.performance.Padding]": 1,
+    "native-core/tests/core_tests.cpp:LOC: warning: declaration uses identifier '__sanitizer_install_malloc_and_free_hooks', which is a reserved identifier [bugprone-reserved-identifier]": 1,
+    "native-core/tests/core_tests.cpp:LOC: warning: variable 'allocation_events' is non-const and globally accessible, consider making it const [cppcoreguidelines-avoid-non-const-global-variables]": 1,
+    "native-core/tests/core_tests.cpp:LOC: warning: class 'TempPath' defines a non-default destructor but does not define a copy constructor, a copy assignment operator, a move constructor or a move assignment operator [cppcoreguidelines-special-member-functions]": 1,
+    "native-core/tests/core_tests.cpp:LOC: warning: calling legacy resource function without passing a 'gsl::owner<>' [cppcoreguidelines-owning-memory]": 1,
+    "native-core/tests/core_tests.cpp:LOC: warning: variable 'state' of type 'dista::vio::PoseState' can be declared 'const' [misc-const-correctness]": 3,
+    "native-core/tests/core_tests.cpp:LOC: warning: variable 'cfg' of type 'dista::swf::EskfConfig' can be declared 'const' [misc-const-correctness]": 1,
+    "native-core/tests/core_tests.cpp:LOC: warning: initializing non-owner 'unsigned char *' with a newly created 'gsl::owner<>' [cppcoreguidelines-owning-memory]": 1,
+    "native-core/tests/core_tests.cpp:LOC: warning: do not manage memory manually; consider a container or a smart pointer [cppcoreguidelines-no-malloc]": 1,
+    "native-core/tests/core_tests.cpp:LOC: warning: do not manage memory manually; use RAII [cppcoreguidelines-no-malloc]": 1
+  },
+  "removed_unmatched": {
+    "native-core/src/swf/adaptive_eskf.cpp:LOC: warning: included header Eigenvalues is not used directly [misc-include-cleaner]": 1,
+    "native-core/src/swf/swf_backend.cpp:LOC: warning: Excessive padding in 'struct dista::swf::WorkspaceState' (67 padding bytes, where 3 is optimal). Optimal fields order: fej_plane, plane, last_estimate, priors, visual_links, num_imu_links, num_visual_links, num_acoustic_links, fej_dt_clock_s, dt_clock_s, prev_accepted_tau_s, prev_accepted_t_ns, last_sonar_jump_m, last_cov, fej_states, window, acoustic_links, imu_links, num_window, num_fej_states, active_prior, last_cov_dim, vis_fail_count, sonar_fail_count, chi2_fail_count, last_sonar_jump_sign, has_fej_plane, has_fej_dt, has_last_cov, has_prev_accepted_tau, has_prev_accepted_t, consider reordering the fields or adding explicit padding members [clang-analyzer-optin.performance.Padding]": 1,
+    "native-core/tests/core_tests.cpp:LOC: warning: declaration uses identifier '__sanitizer_get_current_allocated_bytes', which is a reserved identifier [bugprone-reserved-identifier]": 1,
+    "native-core/tests/core_tests.cpp:LOC: warning: do not declare C-style arrays, use 'std::array' instead [cppcoreguidelines-avoid-c-arrays,modernize-avoid-c-arrays]": 1,
+    "native-core/tests/core_tests.cpp:LOC: warning: do not implicitly decay an array into a pointer; consider using gsl::array_view or an explicit cast instead [cppcoreguidelines-pro-bounds-array-to-pointer-decay]": 3,
+    "native-core/tests/core_tests.cpp:LOC: warning: initializing non-owner 'FILE *' (aka 'struct _IO_FILE *') with a newly created 'gsl::owner<>' [cppcoreguidelines-owning-memory]": 1,
+    "native-core/tests/core_tests.cpp:LOC: warning: Opened stream never closed. Potential resource leak [clang-analyzer-unix.Stream]": 1
+  },
+  "raw_test_summary": {
+    "python/unit_test": {
+      "tests": 101,
+      "failures": 0,
+      "errors": 0,
+      "skipped": 0,
+      "executed": 101,
+      "files": [
+        "harness/out/latest-pytest.xml"
+      ]
+    },
+    "native_host/host_test_asan": {
+      "tests": 38,
+      "failures": 0,
+      "errors": 0,
+      "skipped": 0,
+      "executed": 38,
+      "files": [
+        "harness/out/latest-gtest.json"
+      ]
+    },
+    "native_host/math_equivalence": {
+      "tests": 12,
+      "failures": 0,
+      "errors": 0,
+      "skipped": 0,
+      "executed": 12,
+      "files": [
+        "harness/out/latest-golden.json"
+      ]
+    },
+    "android/jvm_test": {
+      "tests": 7,
+      "failures": 0,
+      "errors": 0,
+      "skipped": 0,
+      "executed": 7,
+      "files": [
+        "android/app/build/test-results/testDebugUnitTest/TEST-com.dista.logger.SessionModelsTest.xml"
+      ]
+    }
+  },
+  "archive_sha256": "95b1f4b016c8ae3ddefc898420469f069e0162db7bee7f0679e6e262468ea642",
+  "run_id": 51908427237,
+  "job_id": 160487855907,
+  "candidate": "5ed5eb28a4faf6c00197e598bdf56b906af28b94",
+  "format_failure_actual_log": "unformatted: File would be reformatted\n   --> research/src/dista_research/adaptive_eskf.py:565:12\n    |\n564 |             raise ValueError(\"gyro_meas_rad_s must be a finite (3,) vector\")\n    -         if (\n    -             not 0 <= packet.timestamp_boottime_ns <= _MAX_TIMESTAMP_NS\n    -             or (\n    -                 self._last_seen_acoustic_t_ns is not None\n    -                 and packet.timestamp_boottime_ns <= self._last_seen_acoustic_t_ns\n    -             )\n565 +         if not 0 <= packet.timestamp_boottime_ns <= _MAX_TIMESTAMP_NS or (\n566 +             self._last_seen_acoustic_t_ns is not None\n567 +             and packet.timestamp_boottime_ns <= self._last_seen_acoustic_t_ns\n568 |         ):\n    |\n\nunformatted: File would be reformatted\n   --> research/tests/test_module_c_remediation.py:250:42\n    |\n249 |     with pytest.raises(ValueError, match=\"PSD\"):\n    -         eskf.predict_from_preintegration(\n    -             replace(seg.preintegration, covariance_15x15=-np.eye(15))\n    -         )\n250 +         eskf.predict_from_preintegration(replace(seg.preintegration, covariance_15x15=-np.eye(15)))\n251 |     after = eskf.current_estimate()\n    |\n\n2 files would be reformatted, 30 files already formatted\n",
+  "regressions_actual_log": "\n[       OK ] ModuleCTest.AcousticReplayRejectsAndFreshRecovers (30 ms)\n[ RUN      ] ModuleCTest.DisconnectedDistanceInvalidAndRecovers\n[       OK ] ModuleCTest.DisconnectedDistanceInvalidAndRecovers (27 ms)\n[ RUN      ] ModuleCTest.EskfInvalidTimeAndCovarianceDoNotMutate\n[       OK ] ModuleCTest.EskfInvalidTimeAndCovarianceDoNotMutate (0 ms)\n[ RUN      ] ModuleCTest.ModuleC_ZeroHeapAllocationHotLoop\n[       OK ] ModuleCTest.ModuleC_ZeroHeapAllocationHotLoop (359 ms)\n[ RUN      ] ModuleCTest.ModuleC_LatencyBenchmarkW10\n[BENCH W=10 dim=154] median_ms=735.757 p95_ms=758.101\n[       OK ] ModuleCTest.ModuleC_LatencyBenchmarkW10 (18612 ms)\n",
+  "selftest_tail": [
+    "test_valid_profile (test_runner.RunnerValidationTests.test_valid_profile) ... ok",
+    "",
+    "----------------------------------------------------------------------",
+    "Ran 27 tests in 1.822s",
+    "",
+    "OK",
+    "BLOCKED: harness/out/20261226T062056Z-f6630383/result.json"
+  ],
+  "doctor_log": "PYTHON OK: 3.12.16\nFOUND ruff: ruff 0.17.8\nFOUND mypy: mypy 2.5.0 (compiled: yes)\nFOUND pytest: pytest 9.2.0\nFOUND C++ compiler: g++ (Ubuntu 13.3.0-6ubuntu2~24.04.1) 13.3.0\nFOUND cmake: cmake version 4.5.1\nFOUND ninja: 1.13.2.git.kitware.jobserver-pipe-1\nFOUND clang-format: 23.1.8\nFOUND clang-tidy: 23.1.8\nFOUND JDK: openjdk version \"21.0.13.1\" 2026-11-17 LTS\nFOUND SDK platforms;android-37.0\nFOUND SDK build-tools;36.0.0\nFOUND SDK ndk;29.0.14206865\nFOUND SDK cmake;3.31.6\nFOUND SDK platform-tools\nFOUND SDK cmake: cmake version 3.31.6\nFOUND SDK ninja: 1.12.1\nFOUND adb: Android Debug Bridge version 1.0.41\nFOUND Gradle Wrapper: 9.6.0\nCATALOG CHECK OK: android/gradle/libs.versions.toml matches pinned profile versions\nDOCTOR PASS\n",
+  "gates": [
+    {
+      "stage": "python",
+      "gate": "format_lint",
+      "status": "FAIL"
+    },
+    {
+      "stage": "python",
+      "gate": "typecheck",
+      "status": "PASS"
+    },
+    {
+      "stage": "python",
+      "gate": "unit_test",
+      "status": "PASS"
+    },
+    {
+      "stage": "native_host",
+      "gate": "format",
+      "status": "PASS"
+    },
+    {
+      "stage": "native_host",
+      "gate": "host_test_asan",
+      "status": "PASS"
+    },
+    {
+      "stage": "native_host",
+      "gate": "static_analysis",
+      "status": "PASS"
+    },
+    {
+      "stage": "native_host",
+      "gate": "math_equivalence",
+      "status": "PASS"
+    },
+    {
+      "stage": "android",
+      "gate": "build",
+      "status": "PASS"
+    },
+    {
+      "stage": "android",
+      "gate": "android_lint",
+      "status": "PASS"
+    },
+    {
+      "stage": "android",
+      "gate": "kotlin_static",
+      "status": "PASS"
+    },
+    {
+      "stage": "android",
+      "gate": "jvm_test",
+      "status": "PASS"
+    },
+    {
+      "stage": "android",
+      "gate": "elf_16kb",
+      "status": "PASS"
+    },
+    {
+      "stage": "android",
+      "gate": "security",
+      "status": "PASS"
+    }
+  ]
+}
