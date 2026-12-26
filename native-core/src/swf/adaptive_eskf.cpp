@@ -1,6 +1,7 @@
 #include "dista/swf/adaptive_eskf.hpp"
 
 #include <Eigen/Cholesky>
+#include <Eigen/Core>
 #include <Eigen/Eigenvalues>
 #include <Eigen/LU>
 #include <algorithm>
@@ -30,8 +31,8 @@ bool CovarianceIsValid(const Eigen::Matrix<double, N, N>& cov) {
     return false;
   }
   const Eigen::Matrix<double, N, N> symmetric = 0.5 * (cov + cov.transpose());
-  Eigen::SelfAdjointEigenSolver<Eigen::Matrix<double, N, N>> solver(symmetric,
-                                                                    Eigen::EigenvaluesOnly);
+  const Eigen::SelfAdjointEigenSolver<Eigen::Matrix<double, N, N>> solver(symmetric,
+                                                                          Eigen::EigenvaluesOnly);
   return solver.info() == Eigen::Success && solver.eigenvalues().minCoeff() >= -tol;
 }
 

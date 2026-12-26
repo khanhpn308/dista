@@ -24,3 +24,8 @@
 - **Warning disposition:** Retain 1,401 actual warning-line baseline. GCC OmpPath, three Eigen path-modeling warnings and widening cast diagnostics are likely false positives/bounded based on reviewed paths, not blanket safety guarantees. Do not suppress; avoid unrelated OMP refactor unless root cause or approved follow-up. Fix F-05 test warnings and perform normalized comparison; unresolved material warning findings must be reviewed in fresh audit.
 - **Owner approval:** APPROVED on 2026-12-26 (Asia/Saigon), explicit user response to the concrete remediation plan: “Ok bắt đầu triển khai sửa lỗi”. No P2 risk waiver requested or assumed.
 - **Verdict:** Implementation candidate prepared; fresh verification BLOCKED pending exact-SHA full CI. See [cycle 1 report](module_c_audit_remediation_report.md). Stage 4 and physical acceptance remain outstanding; no release.
+
+
+## Cycle 2 bounded continuation (owner requested next step)
+
+Run #3 terminal FAIL verified: 12/13 gates, 158/158 tests, Ruff formatting only gate failure, warning comparison identified actionable additions. Cycle 2 applies exact Ruff diff and bounded F-03–F-05 warning corrections, with no model, policy, toolchain or gate changes. AC-AUD-01–07 unchanged; clean exact-SHA CI and normalized warning comparison required. Stop after this second unsuccessful remediation cycle if still not accepted, rather than silently expanding scope. See [terminal and implementation report](module_c_audit_remediation_report.md).

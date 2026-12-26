@@ -247,9 +247,7 @@ def test_eskf_preintegration_rejects_indefinite_covariance_atomically() -> None:
     assert seg is not None
     before = eskf.current_estimate()
     with pytest.raises(ValueError, match="PSD"):
-        eskf.predict_from_preintegration(
-            replace(seg.preintegration, covariance_15x15=-np.eye(15))
-        )
+        eskf.predict_from_preintegration(replace(seg.preintegration, covariance_15x15=-np.eye(15)))
     after = eskf.current_estimate()
     assert after.timestamp_boottime_ns == before.timestamp_boottime_ns
     np.testing.assert_array_equal(after.covariance_19x19, before.covariance_19x19)

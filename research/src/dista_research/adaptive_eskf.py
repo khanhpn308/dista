@@ -562,12 +562,9 @@ class AdaptiveEskf:
         gyro = np.asarray(gyro_meas_rad_s, dtype=np.float64)
         if gyro.shape != (3,) or not np.all(np.isfinite(gyro)):
             raise ValueError("gyro_meas_rad_s must be a finite (3,) vector")
-        if (
-            not 0 <= packet.timestamp_boottime_ns <= _MAX_TIMESTAMP_NS
-            or (
-                self._last_seen_acoustic_t_ns is not None
-                and packet.timestamp_boottime_ns <= self._last_seen_acoustic_t_ns
-            )
+        if not 0 <= packet.timestamp_boottime_ns <= _MAX_TIMESTAMP_NS or (
+            self._last_seen_acoustic_t_ns is not None
+            and packet.timestamp_boottime_ns <= self._last_seen_acoustic_t_ns
         ):
             self._last_acoustic_accepted = False
             return False

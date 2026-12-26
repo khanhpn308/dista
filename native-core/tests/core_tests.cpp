@@ -8,9 +8,10 @@
 #include <chrono>
 #include <cmath>
 #include <cstdint>
-#include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <fstream>
+#include <ios>
 #include <iostream>
 #include <limits>
 #include <memory>
@@ -48,10 +49,13 @@ extern "C" int __sanitizer_install_malloc_and_free_hooks(void (*malloc_hook)(con
 namespace {
 
 #if defined(DISTA_HAVE_ASAN_ALLOCATOR)
-std::atomic<std::size_t> allocation_events{0U};
+std::atomic<std::size_t>& AllocationEvents() {
+  static std::atomic<std::size_t> events{0U};
+  return events;
+}
 
 void CountAllocation(const volatile void*, std::size_t) {
-  allocation_events.fetch_add(1U, std::memory_order_relaxed);
+  AllocationEvents().fetch_add(1U, std::memory_order_relaxed);
 }
 
 void IgnoreFree(const volatile void*) {}
@@ -232,12 +236,22 @@ TEST(SpscRingBufferTest, PreservesOrderUnderConcurrentProducerConsumer) {
 TEST(WavWriterTest, WritesValidFloat32RiffHeaderAndSamples) {
   struct TempPath {
     std::array<char, sizeof("/tmp/dista_wav_test_XXXXXX")> path{"/tmp/dista_wav_test_XXXXXX"};
+    bool created = false;
+
+    TempPath() = default;
+    TempPath(const TempPath&) = delete;
+    TempPath& operator=(const TempPath&) = delete;
+    TempPath(TempPath&&) = delete;
+    TempPath& operator=(TempPath&&) = delete;
     ~TempPath() {
-      ::unlink(path.data());
+      if (created) {
+        ::unlink(path.data());
+      }
     }
   } temp;
   const int raw_fd = ::mkstemp(temp.path.data());
   ASSERT_GE(raw_fd, 0);
+  temp.created = true;
 
   const std::array<float, 4> samples = {0.0F, 0.25F, -0.5F, 0.75F};
   {
@@ -249,12 +263,10 @@ TEST(WavWriterTest, WritesValidFloat32RiffHeaderAndSamples) {
     ASSERT_TRUE(writer.Finish());  // idempotent
   }
 
-  const auto close_file = [](FILE* file) { std::fclose(file); };
-  const std::unique_ptr<FILE, decltype(close_file)> fp(std::fopen(temp.path.data(), "rb"),
-                                                       close_file);
-  ASSERT_NE(fp, nullptr);
-  std::array<std::uint8_t, 44U> header{};
-  ASSERT_EQ(std::fread(header.data(), 1U, header.size(), fp.get()), header.size());
+  std::ifstream fp(temp.path.data(), std::ios::binary);
+  ASSERT_TRUE(fp.is_open());
+  std::array<char, 44U> header{};
+  ASSERT_TRUE(fp.read(header.data(), static_cast<std::streamsize>(header.size())));
   EXPECT_EQ(std::memcmp(header.data(), "RIFF", 4U), 0);
   EXPECT_EQ(std::memcmp(header.data() + 8U, "WAVEfmt ", 8U), 0);
   std::uint16_t audio_fmt = 0U;
@@ -265,8 +277,9 @@ TEST(WavWriterTest, WritesValidFloat32RiffHeaderAndSamples) {
   EXPECT_EQ(data_bytes, samples.size() * sizeof(float));
 
   std::array<float, 4> read_back{};
-  ASSERT_EQ(std::fread(read_back.data(), sizeof(float), read_back.size(), fp.get()),
-            read_back.size());
+  std::array<char, sizeof(read_back)> sample_bytes{};
+  ASSERT_TRUE(fp.read(sample_bytes.data(), static_cast<std::streamsize>(sample_bytes.size())));
+  std::memcpy(read_back.data(), sample_bytes.data(), sample_bytes.size());
 
   for (std::size_t i = 0; i < samples.size(); ++i) {
     EXPECT_FLOAT_EQ(read_back[i], samples[i]);
@@ -2429,7 +2442,7 @@ TEST(ModuleCTest, AcousticReplayRejectsAndFreshRecovers) {
   plane.normal_w = Eigen::Vector3d(0.0, 0.0, 1.0);
   ASSERT_TRUE(dista::vio::S2TangentBasis(plane.normal_w, &plane.basis_bn));
   plane.d_m = 2.0;
-  dista::vio::PoseState state;
+  const dista::vio::PoseState state;
   dista::swf::SwfBackend swf;
   dista::swf::SwfEstimate est;
   ASSERT_TRUE(swf.Init(cfg));
@@ -2479,7 +2492,7 @@ TEST(ModuleCTest, DisconnectedDistanceInvalidAndRecovers) {
   plane.normal_w = Eigen::Vector3d(0.0, 0.0, 1.0);
   ASSERT_TRUE(dista::vio::S2TangentBasis(plane.normal_w, &plane.basis_bn));
   plane.d_m = 2.0;
-  dista::vio::PoseState state;
+  const dista::vio::PoseState state;
   dista::swf::SwfBackend swf;
   dista::swf::SwfEstimate est;
   ASSERT_TRUE(swf.Init(cfg));
@@ -2522,10 +2535,10 @@ TEST(ModuleCTest, DisconnectedDistanceInvalidAndRecovers) {
 }
 
 TEST(ModuleCTest, EskfInvalidTimeAndCovarianceDoNotMutate) {
-  dista::swf::EskfConfig cfg;
+  const dista::swf::EskfConfig cfg;
   dista::swf::AdaptiveEskf eskf;
   dista::swf::EskfEstimate est;
-  dista::vio::PoseState state;
+  const dista::vio::PoseState state;
   dista::swf::PlaneState plane;
   plane.normal_w = Eigen::Vector3d(0.0, 0.0, 1.0);
   ASSERT_TRUE(dista::vio::S2TangentBasis(plane.normal_w, &plane.basis_bn));
@@ -2621,13 +2634,14 @@ TEST(ModuleCTest, ModuleC_ZeroHeapAllocationHotLoop) {
     ASSERT_TRUE(est.acoustic_accepted);
   }
 
+  auto& allocation_events = AllocationEvents();
   ASSERT_GT(__sanitizer_install_malloc_and_free_hooks(CountAllocation, IgnoreFree), 0);
   const auto before_control = allocation_events.load(std::memory_order_relaxed);
-  auto* control = static_cast<unsigned char*>(std::malloc(32U));
-  ASSERT_NE(control, nullptr);
-  volatile unsigned char* observed = control;
-  *observed = 1U;
-  std::free(control);
+  {
+    const auto control = std::make_unique<std::array<unsigned char, 32U>>();
+    volatile unsigned char* observed = control->data();
+    *observed = 1U;
+  }
   ASSERT_GT(allocation_events.load(std::memory_order_relaxed), before_control);
 
   const auto before_swf = allocation_events.load(std::memory_order_relaxed);
