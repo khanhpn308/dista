@@ -41,4 +41,8 @@ Artifact evidence (not release):
 
 **Automated gate verification: PASS on exact clean CI candidate `4820fe032376dc04da1a69b54bd374a9f0e1b41a`. Overall release/device acceptance: BLOCKED / NO-GO.** Earlier Monte Carlo 700/700 (14/14 NEES) belongs to exact product SHA `39749a1` and remains historical evidence, not a new run at the CI candidate. The branch's checkpoint-only follow-up is docs-only and does not invalidate tested code; do not bind CI PASS to the later docs SHA.
 
-Next: fresh independent read-only audit of exact CI SHA per `AGENTS.md` and approved Tier 2 plan, including existing C++ warnings and security checks. Only after audit PASS, approve/implement Stage 4 and repeat applicable gates/audit, then physical device verification and owner acceptance. No release, tag, main merge, code edits, pin changes, or duplicate CI run performed in this terminal result update.
+Next at time of Run #2 terminal verification: independent read-only audit of exact CI SHA per `AGENTS.md` and approved Tier 2 plan. No release, tag, main merge, code edits, pin changes, or duplicate CI run performed in that terminal result update.
+
+## Independent audit follow-up — 2026-12-26
+
+**FAIL on exact candidate `4820fe032376dc04da1a69b54bd374a9f0e1b41a`**, despite the preserved automated CI PASS above. Independent reader identified 2 P1, 2 P2 and 1 P3. P1 duplicate/backward acoustic data replay and P1 lost global-only FEJ prior / false zero distance uncertainty independently reproduced, confirmed by separate coordinator probes in Python and local C++ diagnosis (ASan/UBSan retained, LSan ptrace exit 1; not new CI evidence). [Full independent audit](module_c_independent_audit.md) · [Selected diagnostics](evidence/module_c_audit_probes_20261226.md) · [Cycle 1 remediation plan](PLAN_module_c_audit_remediation.md). No waiver. Tier 2 concrete plan approval pending before source changes; no new candidate/run yet. Stage 4 and device/Release remain BLOCKED.
