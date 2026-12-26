@@ -1,0 +1,191 @@
+name: Dista Module C Acceptance
+
+# Tier 2 owner-approved diagnostic CI; do not activate on main or publish releases.
+on:
+  push:
+    branches:
+      - feat/module-c-swf-backend
+    paths-ignore:
+      - 'docs/**'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: dista-module-c-acceptance-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  acceptance:
+    name: Full harness acceptance
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    env:
+      CMAKE_BUILD_PARALLEL_LEVEL: '1'
+      OPENBLAS_NUM_THREADS: '1'
+      OMP_NUM_THREADS: '1'
+      MKL_NUM_THREADS: '1'
+    steps:
+      - name: Start run provenance
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/dista-ci-evidence"
+          printf 'commit=%s\nref=%s\nrun_id=%s\nrun_attempt=%s\n' \
+            "$GITHUB_SHA" "$GITHUB_REF" "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" \
+            > "$RUNNER_TEMP/dista-ci-evidence/provenance.txt"
+
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+
+      - name: Validate branch and clean candidate
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REF" = refs/heads/feat/module-c-swf-backend
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test -z "$(git status --porcelain)"
+          sha256sum harness/profile.json >> "$RUNNER_TEMP/dista-ci-evidence/provenance.txt"
+
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        with:
+          python-version: '3.12'
+
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - uses: gradle/actions/wrapper-validation@ed408507eac070d1f99cc633dbcf757c94c7933a # v4
+
+      - name: Install verified host tool versions
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -m pip install -e 'research[dev]' \
+            'numpy==2.3.5' 'scipy==1.17.0' \
+            'ruff==0.17.8' 'mypy==2.5.0' 'pytest==9.2.0' \
+            'clang-format==23.1.8' 'clang-tidy==23.1.8' \
+            'cmake==4.5.1' 'ninja==1.13.2' \
+            2>&1 | tee "$RUNNER_TEMP/dista-ci-evidence/install-host.log"
+          python3 -m pip check
+          g++ --version
+          python3 -m pip freeze > "$RUNNER_TEMP/dista-ci-evidence/python-versions.txt"
+
+      - name: Install Android SDK packages from pinned profile
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -n "$ANDROID_HOME"
+          export ANDROID_SDK_ROOT="$ANDROID_HOME"
+          printf 'ANDROID_SDK_ROOT=%s\n' "$ANDROID_HOME" >> "$GITHUB_ENV"
+          sdkmanager --version
+          # yes can receive SIGPIPE after sdkmanager closes stdin. Verify sdkmanager's
+          # own status explicitly rather than ignoring a genuine license failure.
+          set +e
+          yes | sdkmanager --licenses > "$RUNNER_TEMP/dista-ci-evidence/sdk-licenses.log" 2>&1
+          license_status=${PIPESTATUS[1]}
+          set -e
+          test "$license_status" -eq 0
+          python3 harness/runner.py sdk-packages > "$RUNNER_TEMP/dista-ci-evidence/sdk-packages.txt"
+          mapfile -t packages < "$RUNNER_TEMP/dista-ci-evidence/sdk-packages.txt"
+          test "${#packages[@]}" -gt 0
+          sdkmanager "${packages[@]}" 2>&1 | tee "$RUNNER_TEMP/dista-ci-evidence/sdk-install.log"
+
+      - name: Run harness and hook self-tests
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -m unittest discover -s harness/tests -v \
+            2>&1 | tee "$RUNNER_TEMP/dista-ci-evidence/harness-selftests.log"
+
+      - name: Verify full pinned toolchain
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 harness/runner.py doctor \
+            2>&1 | tee "$RUNNER_TEMP/dista-ci-evidence/doctor.log"
+
+      - name: Run all enabled gates without changing the harness
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test -z "$(git status --porcelain)"
+          python3 harness/runner.py run ci \
+            2>&1 | tee "$RUNNER_TEMP/dista-ci-evidence/runner.log"
+
+      - name: Confirm exact-SHA PASS and hash the diagnostic debug APK
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import hashlib
+          import json
+          import os
+          from pathlib import Path
+          root = Path.cwd()
+          files = list((root / "harness/out").glob("*/result.json"))
+          assert len(files) == 1, "Expected exactly one fresh harness result"
+          report = json.loads(files[0].read_text())
+          sha = os.environ["GITHUB_SHA"]
+          assert report["target"] == "ci" and report["status"] == "PASS"
+          assert report["initial_git"]["sha"] == report["final_git"]["sha"] == sha
+          assert not report["initial_git"]["dirty"] and not report["final_git"]["dirty"]
+          assert report["profile_sha256"] == hashlib.sha256(
+              (root / "harness/profile.json").read_bytes()
+          ).hexdigest()
+          profile = json.loads((root / "harness/profile.json").read_text())
+          expected = {
+              (stage, gate)
+              for stage, spec in profile["stages"].items()
+              if spec["enabled"]
+              for gate in spec["gates"]
+          }
+          actual = {(gate["stage"], gate["gate"]) for gate in report["gates"]}
+          assert actual == expected
+          assert len(report["gates"]) == len(expected)
+          assert all(gate["status"] == "PASS" for gate in report["gates"])
+          assert all(
+              command["status"] == "PASS" and command["exit_code"] == 0
+              for gate in report["gates"] for command in gate["commands"]
+          )
+          for gate in report["gates"]:
+              spec = profile["stages"][gate["stage"]]["gates"][gate["gate"]]
+              if spec.get("test_report"):
+                  summary = gate["test_summary"]
+                  assert summary["executed"] >= spec["test_report"]["min_tests"]
+                  assert summary["failures"] == summary["errors"] == 0
+                  assert summary["skipped"] <= spec["test_report"]["allow_skipped"]
+          PY
+          test -z "$(git status --porcelain)"
+          test -s android/app/build/outputs/apk/debug/app-debug.apk
+          sha256sum android/app/build/outputs/apk/debug/app-debug.apk \
+            > "$RUNNER_TEMP/dista-ci-evidence/debug-apk.sha256"
+
+      # This is a non-release CI artifact, not device acceptance or publication.
+      # This step is only reached if all preceding steps have succeeded.
+      - name: Store verified debug build artifact
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: dista-debug-candidate-${{ github.sha }}
+          path: |
+            android/app/build/outputs/apk/debug/app-debug.apk
+            ${{ runner.temp }}/dista-ci-evidence/debug-apk.sha256
+          if-no-files-found: error
+          retention-days: 7
+
+      - name: Store actual verification evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: dista-harness-evidence-${{ github.sha }}
+          path: |
+            ${{ runner.temp }}/dista-ci-evidence/
+            harness/out/**/*.json
+            harness/out/**/*.xml
+            harness/out/**/*.log
+            android/app/build/test-results/testDebugUnitTest/TEST-*.xml
+          if-no-files-found: error
+          retention-days: 14
